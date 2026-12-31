@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>UNO Show 'em No Mercy — Arena Edition</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23b91c1c'/%3E%3Cellipse cx='32' cy='32' rx='24' ry='18' transform='rotate(-25 32 32)' fill='%23fde047' stroke='%23fff' stroke-width='3'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='900' fill='%23991b1b'%3EUNO%3C/text%3E%3C/svg%3E">
 <script src="/socket.io/socket.io.js"></script>
 <script src="game-engine.js"></script>
 <style>
@@ -106,6 +107,7 @@
     pointer-events: none;
     overflow: hidden;
     z-index: 90;
+    perspective: 950px;
   }
   .fly-card {
     position: fixed;
@@ -114,7 +116,44 @@
     margin: 0 !important;
     transform-origin: center center;
     will-change: transform, opacity;
-    filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55));
+    filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.56));
+    transform-style: preserve-3d;
+  }
+  .fly-card.dragging {
+    filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.65));
+    z-index: 50 !important;
+  }
+  .fly-card-3d {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    will-change: transform;
+  }
+  .fly-face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .fly-face-back {
+    transform: rotateY(180deg);
+    border-radius: 13px;
+    background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 60%, #e2e8f0 100%);
+    padding: 4.5px;
+    box-shadow: 0 9px 20px rgba(0,0,0,0.52);
+  }
+  .fly-face-back-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 9px;
+    background:
+      repeating-linear-gradient(-45deg, rgba(255,255,255,0.045) 0 4px, transparent 4px 10px),
+      radial-gradient(circle at 50% 45%, #1e293b, #020617);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
   }
   .fly-mini-back {
     position: fixed;
@@ -126,13 +165,34 @@
   .discard-stack .stacked-card.awaiting-land {
     opacity: 0;
   }
+  .discard-ring.drop-ready {
+    border-color: #fde047 !important;
+    transform: scale(1.09);
+    box-shadow: 0 0 0 6px rgba(253, 224, 71, 0.35), 0 0 42px rgba(253, 224, 71, 0.9), inset 0 0 28px rgba(253, 224, 71, 0.25) !important;
+  }
   .discard-ring.land-pulse {
-    animation: discardRingPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: discardRingPop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes discardRingPop {
     0% { transform: scale(1); }
-    45% { transform: scale(1.07); }
+    38% { transform: scale(1.08); }
     100% { transform: scale(1); }
+  }
+  .discard-ripple {
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    border: 4px solid #fde047;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 8;
+  }
+  .discard-ripple.boom {
+    animation: rippleBurst 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @keyframes rippleBurst {
+    0% { transform: scale(0.76); opacity: 0.95; border-width: 6px; }
+    100% { transform: scale(1.42); opacity: 0; border-width: 1px; }
   }
 
   /* MAIN APP GRID */
@@ -652,18 +712,33 @@
     text-overflow: ellipsis;
   }
 
-  /* UNO CARD DESIGN — Premium Glossy & Foil Edition */
+  /* UNO CARD DESIGN — Vivid Arena Collector's Edition */
   .uno-card {
     width: var(--card-w);
     height: var(--card-h);
     border-radius: 13px;
-    background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 60%, #e2e8f0 100%);
+    background: linear-gradient(145deg, #ffffff 0%, #f8fafc 45%, #dbeafe 100%);
     padding: 4.5px;
     box-shadow:
-      0 9px 20px rgba(0,0,0,0.52),
-      inset 0 1px 1px rgba(255,255,255,0.95);
+      0 10px 22px rgba(0,0,0,0.54),
+      0 2px 0 rgba(255,255,255,0.6) inset,
+      0 -2px 0 rgba(15,23,42,0.16) inset;
     position: relative;
     flex-shrink: 0;
+  }
+  .uno-card.foil-10 {
+    background: linear-gradient(135deg, #fef08a 0%, #f97316 32%, #ef4444 66%, #fde047 100%);
+    box-shadow:
+      0 0 18px rgba(249,115,22,0.62),
+      0 10px 24px rgba(0,0,0,0.62),
+      inset 0 1px 2px rgba(255,255,255,0.9);
+  }
+  .uno-card.foil-6 {
+    background: linear-gradient(135deg, #fde047 0%, #fb7185 50%, #f59e0b 100%);
+    box-shadow:
+      0 0 14px rgba(251,113,133,0.48),
+      0 10px 22px rgba(0,0,0,0.58),
+      inset 0 1px 2px rgba(255,255,255,0.85);
   }
   .card-inner {
     width: 100%;
@@ -675,79 +750,105 @@
     justify-content: center;
     overflow: hidden;
     font-weight: 900;
-    box-shadow: inset 0 2px 6px rgba(255,255,255,0.28), inset 0 -4px 10px rgba(0,0,0,0.35);
+    box-shadow:
+      inset 0 2px 6px rgba(255,255,255,0.34),
+      inset 0 -5px 12px rgba(0,0,0,0.42),
+      inset 0 0 0 1.2px rgba(255,255,255,0.28);
   }
-  /* Glossy top-left sheen */
+  /* Glossy top-left glass sheen */
   .card-inner::before {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(135deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.08) 38%, rgba(255,255,255,0) 52%);
+    background:
+      linear-gradient(132deg, rgba(255,255,255,0.44) 0%, rgba(255,255,255,0.14) 28%, rgba(255,255,255,0) 48%),
+      radial-gradient(circle at 82% 88%, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0) 42%);
     pointer-events: none;
     z-index: 4;
   }
-  /* Subtle diagonal print texture */
+  /* Subtle energetic sunburst + diagonal print texture */
   .card-inner::after {
     content: "";
     position: absolute;
-    inset: 0;
-    background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 3px, transparent 3px, transparent 8px);
+    inset: -25%;
+    background-image:
+      repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.065) 0deg 10deg, transparent 10deg 22deg),
+      repeating-linear-gradient(-45deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 2px, transparent 2px, transparent 7px);
     pointer-events: none;
     z-index: 1;
   }
 
-  .card-red .card-inner { background: radial-gradient(circle at 28% 22%, #ff5a79 0%, #e11d48 52%, #881337 100%); }
-  .card-blue .card-inner { background: radial-gradient(circle at 28% 22%, #60a5fa 0%, #2563eb 52%, #172554 100%); }
-  .card-green .card-inner { background: radial-gradient(circle at 28% 22%, #4ade80 0%, #16a34a 52%, #052e16 100%); }
-  .card-yellow .card-inner { background: radial-gradient(circle at 28% 22%, #fef08a 0%, #eab308 56%, #854d0e 100%); }
+  .card-red .card-inner { background: radial-gradient(circle at 28% 20%, #ff7a93 0%, #f43f5e 42%, #be123c 76%, #700926 100%); }
+  .card-blue .card-inner { background: radial-gradient(circle at 28% 20%, #7dd3fc 0%, #2563eb 46%, #1d4ed8 76%, #101f52 100%); }
+  .card-green .card-inner { background: radial-gradient(circle at 28% 20%, #86efac 0%, #22c55e 44%, #15803d 76%, #052e16 100%); }
+  .card-yellow .card-inner { background: radial-gradient(circle at 28% 20%, #fef9c3 0%, #facc15 48%, #d97706 84%, #78350f 100%); }
   .card-wild .card-inner {
-    background: radial-gradient(circle at 30% 25%, #3f3f46 0%, #18181b 58%, #09090b 100%);
+    background: radial-gradient(circle at 30% 22%, #52525b 0%, #18181b 52%, #09090b 100%);
   }
   .card-wild.foil-6 .card-inner {
-    background: radial-gradient(circle at 50% 45%, #7f1d1d 0%, #1c1917 65%, #09090b 100%);
+    background: radial-gradient(circle at 50% 42%, #b91c1c 0%, #450a0a 48%, #09090b 100%);
   }
   .card-wild.foil-10 .card-inner {
-    background: linear-gradient(155deg, #450a0a 0%, #7c2d12 45%, #09090b 100%);
+    background: radial-gradient(circle at 50% 35%, #ea580c 0%, #7f1d1d 42%, #18080a 88%);
   }
 
-  /* Animated holographic foil sweep for rare wild cards */
+  /* Animated prismatic holographic foil sweep for rare wild cards */
   .foil-sweep {
     position: absolute;
-    inset: -40%;
-    background: linear-gradient(115deg, transparent 36%, rgba(255,255,255,0.22) 48%, rgba(253,224,71,0.34) 52%, transparent 64%);
-    transform: translateX(-60%) rotate(12deg);
-    animation: foilMove 3.4s ease-in-out infinite;
+    inset: -50%;
+    background: linear-gradient(
+      115deg,
+      transparent 30%,
+      rgba(255,255,255,0.22) 42%,
+      rgba(56,189,248,0.26) 47%,
+      rgba(253,224,71,0.38) 51%,
+      rgba(244,114,182,0.26) 55%,
+      transparent 66%
+    );
+    transform: translateX(-65%) rotate(12deg);
+    animation: foilMove 3.1s ease-in-out infinite;
     pointer-events: none;
     z-index: 3;
+    mix-blend-mode: screen;
   }
   @keyframes foilMove {
-    0%, 100% { transform: translateX(-65%) rotate(12deg); opacity: 0.4; }
-    50% { transform: translateX(65%) rotate(12deg); opacity: 0.95; }
+    0%, 100% { transform: translateX(-68%) rotate(12deg); opacity: 0.35; }
+    50% { transform: translateX(68%) rotate(12deg); opacity: 0.98; }
   }
 
   .card-oval {
     position: absolute;
-    width: 84%;
-    height: 78%;
+    width: 85%;
+    height: 79%;
     border-radius: 50%;
     transform: rotate(-25deg);
-    background: radial-gradient(circle at 50% 45%, #1e293b 0%, #090d16 100%);
-    border: 2.5px solid rgba(255,255,255,0.88);
-    box-shadow: inset 0 3px 10px rgba(0,0,0,0.65), 0 3px 8px rgba(0,0,0,0.4);
+    background:
+      radial-gradient(circle at 38% 30%, rgba(255,255,255,0.12) 0%, transparent 45%),
+      radial-gradient(circle at 50% 45%, #1e293b 0%, #090d16 78%, #02040a 100%);
+    border: 2.5px solid rgba(255,255,255,0.92);
+    box-shadow:
+      inset 0 3px 12px rgba(0,0,0,0.72),
+      0 0 0 1.5px rgba(0,0,0,0.22),
+      0 4px 10px rgba(0,0,0,0.42);
     z-index: 1;
   }
+  .card-red .card-oval { box-shadow: inset 0 0 18px rgba(244,63,94,0.35), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
+  .card-blue .card-oval { box-shadow: inset 0 0 18px rgba(59,130,246,0.38), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
+  .card-green .card-oval { box-shadow: inset 0 0 18px rgba(34,197,94,0.34), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
+  .card-yellow .card-oval { box-shadow: inset 0 0 18px rgba(250,204,21,0.35), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
+
   .card-wild .card-oval {
     border: none;
-    padding: 3px;
+    padding: 3.5px;
     background: conic-gradient(from 0deg, #ef4444 0 25%, #2563eb 25% 50%, #22c55e 50% 75%, #facc15 75% 100%);
-    box-shadow: 0 0 14px rgba(253,224,71,0.35), 0 4px 10px rgba(0,0,0,0.55);
+    box-shadow: 0 0 16px rgba(253,224,71,0.42), 0 4px 12px rgba(0,0,0,0.6);
   }
   .card-wild .card-oval::after {
     content: "";
     position: absolute;
     inset: 4px;
     border-radius: 50%;
-    background: radial-gradient(circle at 50% 45%, #18181b 0%, #050507 100%);
+    background: radial-gradient(circle at 48% 40%, #27272a 0%, #0b0b0f 70%, #040406 100%);
   }
 
   .card-center {
@@ -763,29 +864,32 @@
   }
 
   .card-num {
-    font-size: 40px;
+    font-size: 42px;
     font-weight: 900;
-    letter-spacing: -1px;
-    -webkit-text-stroke: 1.5px #ffffff;
-    filter: drop-shadow(0 3px 0 rgba(0,0,0,0.85));
+    letter-spacing: -1.5px;
+    -webkit-text-stroke: 1.8px #ffffff;
+    text-shadow:
+      0 2px 0 rgba(0,0,0,0.9),
+      0 4px 0 rgba(0,0,0,0.68),
+      0 6px 10px rgba(0,0,0,0.55);
   }
   .card-num.underline {
     text-decoration: underline;
     text-decoration-thickness: 3.5px;
     text-underline-offset: 2px;
   }
-  .card-red .card-num { color: #fb7185; }
-  .card-blue .card-num { color: #60a5fa; }
+  .card-red .card-num { color: #ff4d73; }
+  .card-blue .card-num { color: #38bdf8; }
   .card-green .card-num { color: #4ade80; }
   .card-yellow .card-num { color: #fde047; }
 
   .card-art {
-    width: 54px;
-    height: 54px;
+    width: 56px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: center;
-    filter: drop-shadow(0 3px 4px rgba(0,0,0,0.65));
+    filter: drop-shadow(0 3px 5px rgba(0,0,0,0.72));
   }
   .card-art svg { width: 100%; height: 100%; overflow: visible; }
 
@@ -801,48 +905,60 @@
     font-weight: 900;
     color: #fff;
     -webkit-text-stroke: 1.2px #0f172a;
-    filter: drop-shadow(0 2px 0 #000);
+    text-shadow: 0 2px 0 #000, 0 4px 7px rgba(0,0,0,0.6);
     margin-top: -8px;
     line-height: 1;
   }
   .card-plus-txt.mega {
-    font-size: 31px;
-    background: linear-gradient(180deg, #fef08a 0%, #f97316 100%);
+    font-size: 32px;
+    background: linear-gradient(180deg, #fef9c3 0%, #facc15 40%, #f97316 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    -webkit-text-stroke: 0.8px #450a0a;
-    filter: drop-shadow(0 2px 0 #000);
-    margin-top: -4px;
+    -webkit-text-stroke: 0.9px #450a0a;
+    filter: drop-shadow(0 2px 0 #000) drop-shadow(0 0 8px rgba(251,146,60,0.55));
+    margin-top: -5px;
   }
 
   .card-sub {
     font-size: 7.5px;
     font-weight: 900;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.7px;
     margin-top: 2px;
-    padding: 1px 5px;
+    padding: 1.5px 6px;
     border-radius: 999px;
-    background: rgba(255,255,255,0.16);
-    color: #fde047;
-    border: 1px solid rgba(255,255,255,0.22);
+    background: linear-gradient(180deg, rgba(255,255,255,0.24), rgba(0,0,0,0.34));
+    color: #fef08a;
+    border: 1px solid rgba(255,255,255,0.34);
     text-transform: uppercase;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+  }
+  .card-wild.foil-10 .card-sub {
+    background: linear-gradient(90deg, #dc2626, #f59e0b);
+    color: #fff;
+    border-color: #fef08a;
   }
 
   .card-corner {
     position: absolute;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 900;
     z-index: 5;
     line-height: 1;
     color: #fff;
-    text-shadow: 0 1.5px 2px rgba(0,0,0,0.75);
+    text-shadow: 0 1.5px 2px rgba(0,0,0,0.8);
+    letter-spacing: -0.3px;
   }
-  .card-yellow .card-corner { color: #18181b; text-shadow: 0 1px 0 rgba(255,255,255,0.65); }
-  .card-corner.tl { top: 4px; left: 5px; }
-  .card-corner.br { bottom: 4px; right: 5px; transform: rotate(180deg); }
+  .card-yellow .card-corner { color: #18181b; text-shadow: 0 1px 0 rgba(255,255,255,0.75); }
+  .card-corner.tl { top: 6px; left: 6px; }
+  .card-corner.br { bottom: 6px; right: 6px; transform: rotate(180deg); }
 
   /* Enhanced Deck Card Back & Mini Card Back */
+  .mini-back-inner {
+    background:
+      repeating-linear-gradient(-45deg, rgba(255,255,255,0.05) 0 2px, transparent 2px 6px),
+      radial-gradient(circle at 50% 45%, #1e293b, #020617);
+  }
   .mini-back-oval {
     width: 86%;
     height: 70%;
@@ -894,7 +1010,7 @@
     border: 2px solid rgba(255,255,255,0.32);
     border-bottom: none;
     border-radius: 22px 22px 10px 10px;
-    padding: 18px 16px 6px;
+    padding: 20px 18px 11px;
     display: flex;
     align-items: flex-end;
     justify-content: safe center;
@@ -913,25 +1029,50 @@
     padding: 0;
     cursor: pointer;
     position: relative;
-    transition: transform 0.16s ease, opacity 0.16s ease, margin 0.16s ease;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, margin 0.16s ease;
     flex-shrink: 0;
     margin-left: -18px;
+    -webkit-user-drag: none;
   }
   .hand-card-btn:first-child { margin-left: 0; }
 
+  .hand-card-btn.playable {
+    touch-action: pan-x;
+    cursor: grab;
+  }
+  .hand-card-btn.playable:active { cursor: grabbing; }
   .hand-card-btn.playable:hover {
-    transform: translateY(-22px) scale(1.08);
+    transform: translateY(-24px) scale(1.09) rotate(-2deg);
     z-index: 25;
   }
   .hand-card-btn.playable .uno-card {
-    box-shadow: 0 0 0 3px #fde047, 0 10px 22px rgba(0,0,0,0.58);
+    box-shadow: 0 0 0 3px #fde047, 0 0 18px rgba(253, 224, 71, 0.45), 0 10px 22px rgba(0,0,0,0.58);
+    animation: playableGlow 2.1s ease-in-out infinite alternate;
+  }
+  @keyframes playableGlow {
+    from { box-shadow: 0 0 0 2.5px #fde047, 0 0 10px rgba(253, 224, 71, 0.28), 0 10px 22px rgba(0,0,0,0.58); }
+    to { box-shadow: 0 0 0 3px #fef08a, 0 0 20px rgba(253, 224, 71, 0.65), 0 10px 22px rgba(0,0,0,0.58); }
+  }
+  .hand-card-btn.dragging-ghost {
+    opacity: 0.14 !important;
+    transform: scale(0.92) !important;
+  }
+  .hand-card-btn.denied-wiggle {
+    animation: deniedWiggle 0.32s ease;
+  }
+  @keyframes deniedWiggle {
+    0%, 100% { transform: translateX(0); }
+    22% { transform: translateX(-6px) rotate(-4deg); }
+    52% { transform: translateX(6px) rotate(4deg); }
+    80% { transform: translateX(-3px) rotate(-2deg); }
   }
   .hand-card-btn.unplayable {
     opacity: 0.52;
     filter: brightness(0.75) saturate(0.5);
     cursor: not-allowed;
+    touch-action: pan-x;
   }
-  .hand-card-btn.newly-drawn .uno-card { animation: popIn 0.28s ease; }
+  .hand-card-btn.newly-drawn .uno-card { animation: popIn 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
   @keyframes popIn {
     0% { transform: scale(0.6) translateY(25px); opacity: 0; }
     100% { transform: scale(1) translateY(0); opacity: 1; }
@@ -1313,6 +1454,7 @@
         <button class="menu-item" id="speed-btn">⚡ বট স্পিড: নরমাল</button>
         <button class="menu-item" id="rules-btn">📜 নিয়মাবলি</button>
         <button class="menu-item" id="mute-btn">🔊 সাউন্ড: চালু</button>
+        <button class="menu-item" id="music-btn">🎵 মিউজিক: চালু</button>
         <button class="menu-item" id="restart-btn">↻ নতুন গেম</button>
       </div>
     </div>
@@ -1346,6 +1488,7 @@
 
       <div class="discard-ring" id="discard-ring">
         <div class="dir-arc" id="dir-arc"></div>
+        <div class="discard-ripple" id="discard-ripple"></div>
         <div class="discard-stack" id="discard-stack"></div>
         <div class="dir-arrow-pill" id="dir-arrow-pill">↻ ঘড়ির দিকে</div>
       </div>
@@ -1541,16 +1684,135 @@
     }
   })();
 
-  // Audio Synthesizer (Web Audio API)
+  // Audio Synthesizer (Web Audio API) + Lightweight Looping BGM
+  const MUSIC_PREF_KEY = 'uno_nm_music_v1';
   let audioCtx = null;
   let muted = false;
+  let musicEnabled = true;
+  try {
+    const savedMusic = localStorage.getItem(MUSIC_PREF_KEY);
+    if (savedMusic === 'off') musicEnabled = false;
+  } catch (_) {}
+
+  let bgmGain = null;
+  let bgmTimer = null;
+  let bgmStep = 0;
+  let noiseBuf = null;
+  let bgmDuckTimer = null;
+
   function ensureAudio() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) audioCtx = new AC();
     }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    if (audioCtx && !bgmGain) {
+      bgmGain = audioCtx.createGain();
+      bgmGain.gain.value = 0.085;
+      bgmGain.connect(audioCtx.destination);
+    }
+    if (audioCtx && !noiseBuf) {
+      noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.08, audioCtx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    syncBgm();
   }
+
+  function duckBgm(ms = 360) {
+    if (!audioCtx || !bgmGain) return;
+    try {
+      const now = audioCtx.currentTime;
+      bgmGain.gain.cancelScheduledValues(now);
+      bgmGain.gain.setTargetAtTime(0.02, now, 0.03);
+      clearTimeout(bgmDuckTimer);
+      bgmDuckTimer = setTimeout(() => {
+        if (!audioCtx || !bgmGain) return;
+        bgmGain.gain.setTargetAtTime(0.085, audioCtx.currentTime, 0.16);
+      }, ms);
+    } catch (_) {}
+  }
+
+  // Cheerful, subtle 4-bar card-table groove (C - Am - F - G, marimba + bass + soft shaker)
+  const BGM_MELODY = [
+    523.25, 0, 659.25, 0, 783.99, 659.25, 587.33, 0,
+    440.00, 0, 523.25, 0, 659.25, 523.25, 493.88, 0,
+    349.23, 0, 440.00, 0, 523.25, 440.00, 392.00, 0,
+    392.00, 0, 493.88, 0, 587.33, 493.88, 523.25, 0
+  ];
+  const BGM_BASS = [
+    130.81, 0, 0, 0, 196.00, 0, 0, 0,
+    110.00, 0, 0, 0, 164.81, 0, 0, 0,
+    174.61, 0, 0, 0, 130.81, 0, 0, 0,
+    196.00, 0, 0, 0, 146.83, 0, 0, 0
+  ];
+
+  function playBgmNote(freq, dur, type, vol) {
+    if (!audioCtx || !bgmGain || freq <= 0) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g);
+    g.connect(bgmGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  function playBgmShaker(vol = 0.04) {
+    if (!audioCtx || !bgmGain || !noiseBuf) return;
+    const now = audioCtx.currentTime;
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 5200;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(bgmGain);
+    src.start(now);
+    src.stop(now + 0.05);
+  }
+
+  function scheduleBgmTick() {
+    if (!musicEnabled || muted || document.hidden || !audioCtx || audioCtx.state !== 'running') {
+      bgmTimer = null;
+      return;
+    }
+    const idx = bgmStep % BGM_MELODY.length;
+    const mel = BGM_MELODY[idx];
+    const bas = BGM_BASS[idx];
+    if (mel > 0) playBgmNote(mel, 0.24, 'triangle', 0.24);
+    if (bas > 0) playBgmNote(bas, 0.42, 'sine', 0.34);
+    if (idx % 2 === 1) playBgmShaker(idx % 4 === 3 ? 0.055 : 0.03);
+    bgmStep = (bgmStep + 1) % BGM_MELODY.length;
+
+    const tense = typeof state !== 'undefined' && state.pendingDraw >= 6;
+    const stepMs = tense ? 235 : 275; // subtle tension lift during big draw stacks
+    bgmTimer = setTimeout(scheduleBgmTick, stepMs);
+  }
+
+  function syncBgm() {
+    const shouldPlay = musicEnabled && !muted && !document.hidden && audioCtx && audioCtx.state === 'running';
+    if (shouldPlay && !bgmTimer) {
+      scheduleBgmTick();
+    } else if (!shouldPlay && bgmTimer) {
+      clearTimeout(bgmTimer);
+      bgmTimer = null;
+    }
+  }
+
+  document.addEventListener('visibilitychange', syncBgm);
+
   function playTone(freq, dur = 0.1, type = 'sine', vol = 0.12, endFreq = null) {
     if (muted) return;
     try {
@@ -1572,14 +1834,14 @@
   const SFX = {
     play: () => playTone(520, 0.09, 'triangle', 0.12, 760),
     draw: () => playTone(280, 0.07, 'sine', 0.08, 190),
-    stack: () => { playTone(220, 0.14, 'sawtooth', 0.11, 440); setTimeout(() => playTone(520, 0.14, 'square', 0.08, 660), 60); },
-    boom: () => { playTone(140, 0.32, 'sawtooth', 0.18, 40); setTimeout(() => playTone(95, 0.28, 'triangle', 0.14, 30), 70); },
+    stack: () => { duckBgm(320); playTone(220, 0.14, 'sawtooth', 0.11, 440); setTimeout(() => playTone(520, 0.14, 'square', 0.08, 660), 60); },
+    boom: () => { duckBgm(520); playTone(140, 0.32, 'sawtooth', 0.18, 40); setTimeout(() => playTone(95, 0.28, 'triangle', 0.14, 30), 70); },
     skip: () => playTone(600, 0.08, 'square', 0.08, 300),
     reverse: () => playTone(320, 0.16, 'triangle', 0.11, 740),
     swap: () => { playTone(440, 0.1, 'sine', 0.1, 660); setTimeout(() => playTone(660, 0.12, 'sine', 0.1, 440), 90); },
-    uno: () => { playTone(523, 0.1, 'triangle', 0.14); setTimeout(() => playTone(659, 0.1, 'triangle', 0.14), 90); setTimeout(() => playTone(784, 0.22, 'triangle', 0.16), 180); },
-    win: () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.22, 'triangle', 0.15), i * 110)); },
-    ko: () => { playTone(260, 0.2, 'sawtooth', 0.16, 80); setTimeout(() => playTone(120, 0.35, 'sawtooth', 0.16, 42), 140); }
+    uno: () => { duckBgm(420); playTone(523, 0.1, 'triangle', 0.14); setTimeout(() => playTone(659, 0.1, 'triangle', 0.14), 90); setTimeout(() => playTone(784, 0.22, 'triangle', 0.16), 180); },
+    win: () => { duckBgm(850); [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.22, 'triangle', 0.15), i * 110)); },
+    ko: () => { duckBgm(650); playTone(260, 0.2, 'sawtooth', 0.16, 80); setTimeout(() => playTone(120, 0.35, 'sawtooth', 0.16, 42), 140); }
   };
 
   // Particle FX Canvas
@@ -1679,6 +1941,7 @@
     deckBtn: document.getElementById('deck-btn'),
     deckCountTag: document.getElementById('deck-count-tag'),
     discardRing: document.getElementById('discard-ring'),
+    discardRipple: document.getElementById('discard-ripple'),
     dirArc: document.getElementById('dir-arc'),
     dirArrowPill: document.getElementById('dir-arrow-pill'),
     discardStack: document.getElementById('discard-stack'),
@@ -1711,6 +1974,7 @@
     gameoverDesc: document.getElementById('gameover-desc'),
     speedBtn: document.getElementById('speed-btn'),
     muteBtn: document.getElementById('mute-btn'),
+    musicBtn: document.getElementById('music-btn'),
     menuFab: document.getElementById('menu-fab'),
     menuPopover: document.getElementById('menu-popover'),
     seatsList: document.getElementById('seats-list'),
@@ -1807,10 +2071,16 @@
     return rect;
   }
 
-  function triggerDiscardLandPulse() {
+  function triggerDiscardLandPulse(colorHex = null) {
     els.discardRing.classList.remove('land-pulse');
     void els.discardRing.offsetWidth;
     els.discardRing.classList.add('land-pulse');
+    if (els.discardRipple) {
+      els.discardRipple.style.borderColor = colorHex || COLOR_HEX[state.currentColor] || '#fde047';
+      els.discardRipple.classList.remove('boom');
+      void els.discardRipple.offsetWidth;
+      els.discardRipple.classList.add('boom');
+    }
   }
 
   function revealDiscardCard(cardId) {
@@ -1819,14 +2089,40 @@
     matches.forEach(node => node.classList.remove('awaiting-land'));
   }
 
-  function animateThrowCards(cards, actorId, explicitRect = null, hideInDiscard = true) {
+  function buildFlipCardEl(card, cardW, cardH) {
+    const outer = document.createElement('div');
+    outer.className = 'fly-card';
+    outer.style.width = `${cardW}px`;
+    outer.style.height = `${cardH}px`;
+
+    const flipper = document.createElement('div');
+    flipper.className = 'fly-card-3d';
+
+    const front = renderCardEl(card, 'fly-face fly-face-front');
+    front.style.width = '100%';
+    front.style.height = '100%';
+
+    const back = document.createElement('div');
+    back.className = 'fly-face fly-face-back';
+    back.innerHTML = `<div class="fly-face-back-inner"><div class="deck-logo-oval" style="font-size:12px;">NO<br>MERCY</div></div>`;
+
+    flipper.append(front, back);
+    outer.appendChild(flipper);
+    return { outer, flipper };
+  }
+
+  function animateThrowCards(cards, actorId, explicitOrigin = null, hideInDiscard = true) {
     if (!canAnimateCards() || !Array.isArray(cards) || !cards.length) return;
     const dstRect = els.discardStack.getBoundingClientRect();
     if (!dstRect.width || !dstRect.height) return;
-    const srcRect = getActorOriginRect(actorId, explicitRect);
+
+    // Support both raw DOMRect and rich dragState { rect, rot, scale }
+    const isDragState = explicitOrigin && explicitOrigin.rect;
+    const srcRect = getActorOriginRect(actorId, isDragState ? explicitOrigin.rect : explicitOrigin);
     if (!srcRect) return;
 
     const isViewer = actorId === getViewingPlayerIndex();
+    const shouldFlip = !isViewer; // Opponents pull face-down and flip dramatically mid-air!
     const dstCx = dstRect.left + dstRect.width / 2;
     const dstCy = dstRect.top + dstRect.height / 2;
     const srcCx = srcRect.left + srcRect.width / 2;
@@ -1842,49 +2138,84 @@
       const endOx = isTop ? 0 : (card.ox || 0);
       const endOy = isTop ? 0 : (card.oy || 0);
 
-      const startX = srcCx - cardW / 2 + (isViewer ? 0 : (i - (toFly.length - 1) / 2) * 10);
+      const fanSpread = isViewer ? 0 : (i - (toFly.length - 1) / 2) * 14;
+      const startX = srcCx - cardW / 2 + fanSpread;
       const startY = srcCy - cardH / 2;
       const endX = dstCx - cardW / 2 + endOx;
       const endY = dstCy - cardH / 2 + endOy;
 
-      // Slight arc lift at midpoint so the throw feels physical
-      const midX = (startX + endX) / 2;
-      const midY = (startY + endY) / 2 - Math.max(28, Math.min(54, Math.hypot(endX - startX, endY - startY) * 0.16));
-      const startScale = isViewer ? 1.0 : 0.52;
-      const startRot = isViewer ? (endRot * 0.3) : (srcCx < dstCx ? -22 : srcCx > dstCx ? 22 : -14);
-      const midRot = (startRot + endRot) / 2 + (i % 2 === 0 ? -6 : 6);
+      const dist = Math.hypot(endX - startX, endY - startY);
+      const duration = Math.max(300, Math.min(440, Math.round(255 + dist * 0.3))) + (shouldFlip ? 60 : 0);
+      const delay = i * 62;
 
-      const delay = i * 55;
-      const duration = 320;
+      // Graceful parabolic arc scaled to travel distance
+      const arcLift = Math.max(26, Math.min(68, dist * 0.19));
+      const p1x = startX + (endX - startX) * 0.28;
+      const p1y = startY + (endY - startY) * 0.22 - arcLift * 0.85;
+      const p2x = startX + (endX - startX) * 0.56;
+      const p2y = startY + (endY - startY) * 0.5 - arcLift;
+      const p3x = startX + (endX - startX) * 0.88;
+      const p3y = startY + (endY - startY) * 0.88 - arcLift * 0.14;
+
+      const startScale = isDragState
+        ? (explicitOrigin.scale || 1.12)
+        : (isViewer ? 1.0 : 0.48);
+      const startRot = isDragState
+        ? (explicitOrigin.rot || 0)
+        : (isViewer ? (endRot * 0.25) : (srcCx < dstCx ? -26 : srcCx > dstCx ? 26 : -16));
+      const midRot1 = startRot * 0.55 + endRot * 0.45 + (i % 2 === 0 ? -7 : 7);
+      const midRot2 = startRot * 0.2 + endRot * 0.8 + (i % 2 === 0 ? 4 : -4);
+      const peakScale = isDragState ? Math.max(1.16, startScale + 0.04) : (shouldFlip ? 1.2 : 1.15);
+
+      let flyerEl;
+      let flipperEl = null;
+      if (shouldFlip) {
+        const pair = buildFlipCardEl(card, cardW, cardH);
+        flyerEl = pair.outer;
+        flipperEl = pair.flipper;
+        flipperEl.style.transform = 'rotateY(180deg)';
+      } else {
+        flyerEl = renderCardEl(card, 'fly-card');
+        flyerEl.style.width = `${cardW}px`;
+        flyerEl.style.height = `${cardH}px`;
+      }
+
+      flyerEl.style.zIndex = String(10 + i);
+      flyerEl.style.transform = `translate3d(${startX}px, ${startY}px, 0) scale(${startScale}) rotate(${startRot}deg)`;
+      // Append flyer BEFORE hiding discard card to prevent any single-frame flicker
+      els.flyLayer.appendChild(flyerEl);
 
       if (hideInDiscard && card.id > 0) {
         flyingHideIds.add(card.id);
       }
 
-      const flyer = renderCardEl(card, 'fly-card');
-      flyer.style.width = `${cardW}px`;
-      flyer.style.height = `${cardH}px`;
-      flyer.style.zIndex = String(10 + i);
-      flyer.style.transform = `translate3d(${startX}px, ${startY}px, 0) scale(${startScale}) rotate(${startRot}deg)`;
-      els.flyLayer.appendChild(flyer);
-
       let cleaned = false;
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
-        flyer.remove();
+        flyerEl.remove();
         if (hideInDiscard && card.id > 0) revealDiscardCard(card.id);
-        if (isTop) triggerDiscardLandPulse();
+        if (isTop) triggerDiscardLandPulse(COLOR_HEX[card.color] || '#fde047');
       };
 
-      const anim = flyer.animate([
+      const anim = flyerEl.animate([
         {
           transform: `translate3d(${startX}px, ${startY}px, 0) scale(${startScale}) rotate(${startRot}deg)`,
-          opacity: isViewer ? 1 : 0.85
+          opacity: isViewer ? 1 : 0.88
         },
         {
-          offset: 0.45,
-          transform: `translate3d(${midX}px, ${midY}px, 0) scale(1.16) rotate(${midRot}deg)`,
+          offset: 0.28,
+          transform: `translate3d(${p1x}px, ${p1y}px, 0) scale(${peakScale * 0.96}) rotate(${midRot1}deg)`,
+          opacity: 1
+        },
+        {
+          offset: 0.56,
+          transform: `translate3d(${p2x}px, ${p2y}px, 0) scale(${peakScale}) rotate(${midRot2}deg)`,
+          opacity: 1
+        },
+        {
+          offset: 0.86,
+          transform: `translate3d(${p3x}px, ${p3y}px, 0) scale(1.06) rotate(${endRot * 1.12}deg)`,
           opacity: 1
         },
         {
@@ -1894,14 +2225,28 @@
       ], {
         duration,
         delay,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
         fill: 'both'
       });
+
+      if (flipperEl) {
+        flipperEl.animate([
+          { transform: 'rotateY(180deg)' },
+          { offset: 0.16, transform: 'rotateY(180deg)' },
+          { offset: 0.52, transform: 'rotateY(0deg)' },
+          { transform: 'rotateY(0deg)' }
+        ], {
+          duration,
+          delay,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'both'
+        });
+      }
 
       anim.onfinish = cleanup;
       anim.oncancel = cleanup;
       // Safety fallback in case browser skips animation callback
-      setTimeout(cleanup, duration + delay + 140);
+      setTimeout(cleanup, duration + delay + 160);
     });
   }
 
@@ -2147,23 +2492,36 @@
     s.emit('join_room', { code, name });
   }
 
-  // Card Art SVG Helpers
-  function miniStackSvg(c1, c2, c3, countLabel = '') {
-    return `<svg viewBox="0 0 64 46" aria-hidden="true">
-      <g transform="translate(8,8) rotate(-18 14 18)">
+  // Card Art SVG Helpers — Detailed Collector's Artwork
+  function miniStackSvg(c1, c2, c3, countLabel = '', fannedFour = false) {
+    const fourth = fannedFour ? `<g transform="translate(39,12) rotate(28 14 18)">
         <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
         <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c1}"/>
+        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.22)" transform="rotate(-22 11 16)"/>
+      </g>` : '';
+    return `<svg viewBox="0 0 64 48" aria-hidden="true">
+      <g transform="translate(5,10) rotate(-22 14 18)">
+        <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+        <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c1}"/>
+        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.22)" transform="rotate(-22 11 16)"/>
       </g>
-      <g transform="translate(21,4) rotate(0 14 18)">
+      <g transform="translate(17,5) rotate(-5 14 18)">
         <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
         <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c2}"/>
+        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.25)" transform="rotate(-22 11 16)"/>
       </g>
-      <g transform="translate(33,9) rotate(18 14 18)">
+      <g transform="translate(29,8) rotate(14 14 18)">
         <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
         <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c3}"/>
+        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.25)" transform="rotate(-22 11 16)"/>
       </g>
-      ${countLabel ? `<text x="32" y="27" text-anchor="middle" fill="#fff" font-size="14" font-weight="900" stroke="#0f172a" stroke-width="3" paint-order="stroke">${countLabel}</text>` : ''}
+      ${fourth}
+      ${countLabel ? `<text x="32" y="28" text-anchor="middle" fill="#fff" font-size="14" font-weight="900" stroke="#0f172a" stroke-width="3" paint-order="stroke">${countLabel}</text>` : ''}
     </svg>`;
+  }
+
+  function sparkleSvg(cx, cy, s = 5, fill = '#fef08a') {
+    return `<path d="M${cx} ${cy - s} L${cx + s * 0.28} ${cy - s * 0.28} L${cx + s} ${cy} L${cx + s * 0.28} ${cy + s * 0.28} L${cx} ${cy + s} L${cx - s * 0.28} ${cy + s * 0.28} L${cx - s} ${cy} L${cx - s * 0.28} ${cy - s * 0.28} Z" fill="${fill}"/>`;
   }
 
   function cardCenterMarkup(card) {
@@ -2171,55 +2529,76 @@
     const v = card.value;
 
     if (v === 'skip') {
+      const gId = `skipG_${gradUid++}`;
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="22" fill="none" stroke="${col}" stroke-width="9"/>
-          <circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-width="2.5"/>
-          <line x1="16" y1="48" x2="48" y2="16" stroke="${col}" stroke-width="9" stroke-linecap="round"/>
-          <line x1="16" y1="48" x2="48" y2="16" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+          <defs><linearGradient id="${gId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff"/><stop offset="40%" stop-color="${col}"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs>
+          <circle cx="32" cy="32" r="24" fill="rgba(0,0,0,0.28)"/>
+          <circle cx="32" cy="32" r="21" fill="none" stroke="url(#${gId})" stroke-width="10"/>
+          <circle cx="32" cy="32" r="21" fill="none" stroke="#fff" stroke-width="2.4"/>
+          <line x1="16" y1="48" x2="48" y2="16" stroke="#0f172a" stroke-width="12" stroke-linecap="round"/>
+          <line x1="16" y1="48" x2="48" y2="16" stroke="${col}" stroke-width="8.5" stroke-linecap="round"/>
+          <line x1="16" y1="48" x2="48" y2="16" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+          ${sparkleSvg(49, 15, 5.5, '#fef08a')}
         </svg>
       </div><div class="card-sub">SKIP</div>`;
     }
     if (v === 'reverse') {
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <path d="M14 26 L40 26 L40 16 L56 30 L40 44 L40 34 L14 34 Z" fill="${col}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" transform="translate(-4,-10)"/>
-          <path d="M50 38 L24 38 L24 48 L8 34 L24 20 L24 30 L50 30 Z" fill="#fde047" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" transform="translate(4,12)"/>
+          <line x1="8" y1="16" x2="22" y2="16" stroke="rgba(255,255,255,0.45)" stroke-width="2" stroke-linecap="round"/>
+          <line x1="42" y1="48" x2="56" y2="48" stroke="rgba(253,224,71,0.55)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M12 24 L38 24 L38 14 L56 29 L38 44 L38 34 L12 34 Z" fill="${col}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" transform="translate(-3,-10)"/>
+          <path d="M52 40 L26 40 L26 50 L8 35 L26 20 L26 30 L52 30 Z" fill="#fde047" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round" transform="translate(3,11)"/>
+          ${sparkleSvg(14, 48, 4, '#fff')}
+          ${sparkleSvg(52, 16, 4.5, '#fef08a')}
         </svg>
       </div><div class="card-sub">REVERSE</div>`;
     }
     if (v === 'skip_all') {
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <polygon points="8,14 28,32 8,50" fill="${col}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-          <polygon points="24,14 44,32 24,50" fill="#fde047" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
-          <polygon points="40,14 58,32 40,50" fill="${col}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+          <polygon points="5,13 26,32 5,51" fill="${col}" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
+          <polygon points="21,11 43,32 21,53" fill="#fde047" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round"/>
+          <polygon points="38,13 59,32 38,51" fill="${col}" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M12 20 L20 32" stroke="rgba(255,255,255,0.65)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M29 19 L37 32" stroke="rgba(255,255,255,0.8)" stroke-width="2" stroke-linecap="round"/>
+          ${sparkleSvg(53, 14, 5, '#fef08a')}
         </svg>
       </div><div class="card-sub">SKIP ALL</div>`;
     }
     if (v === 'discard_all') {
-      return `<div class="card-art" style="height:46px;">
-        ${miniStackSvg(col, '#fde047', col, '')}
+      return `<div class="card-art" style="height:48px;">
+        ${miniStackSvg(col, '#fde047', col, '', true)}
+        <svg viewBox="0 0 24 24" style="position:absolute;width:20px;height:20px;right:2px;top:4px;" aria-hidden="true">
+          <path d="M4 18 L18 4 M18 4 L10 4 M18 4 L18 12" stroke="#fef08a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
       </div><div class="card-sub">DISCARD</div>`;
     }
     if (v === '+2') {
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:36px;">${miniStackSvg('#fff', col, '#fde047', '')}</div>
+        <div class="card-art" style="height:36px;">
+          ${miniStackSvg('#fff', col, '#fde047', '')}
+        </div>
         <div class="card-plus-txt">+2</div>
       </div>`;
     }
     if (v === '+4') {
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:36px;">${miniStackSvg('#ef4444', '#2563eb', '#22c55e', '')}</div>
+        <div class="card-art" style="height:36px;">
+          ${miniStackSvg('#ef4444', '#2563eb', '#22c55e', '', true)}
+        </div>
         <div class="card-plus-txt">+4</div>
       </div>`;
     }
     if (v === 'rev+4') {
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:32px;">
-          <svg viewBox="0 0 64 40" aria-hidden="true">
-            <path d="M10 14 L42 14 L42 6 L56 18 L42 30 L42 22 L10 22 Z" fill="#fde047" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M54 26 L22 26 L22 34 L8 22 L22 10 L22 18 L54 18 Z" fill="#fb7185" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" opacity="0.9"/>
+        <div class="card-art" style="height:34px;">
+          <svg viewBox="0 0 64 42" aria-hidden="true">
+            <path d="M8 14 L40 14 L40 5 L56 18 L40 31 L40 22 L8 22 Z" fill="#fde047" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M56 28 L24 28 L24 37 L8 24 L24 11 L24 20 L56 20 Z" fill="#fb7185" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+            ${sparkleSvg(52, 8, 4.5, '#fef08a')}
+            ${sparkleSvg(12, 36, 4, '#fff')}
           </svg>
         </div>
         <div class="card-plus-txt mega">+4</div>
@@ -2228,18 +2607,42 @@
     }
     if (v === '+6') {
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:34px;">${miniStackSvg('#ef4444', '#facc15', '#3b82f6', '')}</div>
+        <div class="card-art" style="height:35px;">
+          ${miniStackSvg('#ef4444', '#facc15', '#3b82f6', '', true)}
+          <svg viewBox="0 0 64 36" style="position:absolute;inset:0;pointer-events:none;" aria-hidden="true">
+            ${sparkleSvg(10, 8, 5, '#fef08a')}
+            ${sparkleSvg(55, 7, 5.5, '#fb923c')}
+          </svg>
+        </div>
         <div class="card-plus-txt mega">+6</div>
         <div class="card-sub">WILD</div>
       </div>`;
     }
     if (v === '+10') {
       const gId = `crownGrad_${gradUid++}`;
+      const rId = `crownGlow_${gradUid++}`;
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:32px;">
-          <svg viewBox="0 0 64 40" aria-hidden="true">
-            <path d="M6 34 L12 10 L24 22 L32 4 L40 22 L52 10 L58 34 Z" fill="url(#${gId})" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
-            <defs><linearGradient id="${gId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs>
+        <div class="card-art" style="height:35px;">
+          <svg viewBox="0 0 68 42" aria-hidden="true">
+            <defs>
+              <linearGradient id="${gId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fef9c3"/>
+                <stop offset="48%" stop-color="#facc15"/>
+                <stop offset="100%" stop-color="#dc2626"/>
+              </linearGradient>
+              <radialGradient id="${rId}" cx="50%" cy="55%" r="50%">
+                <stop offset="0%" stop-color="rgba(253,224,71,0.75)"/>
+                <stop offset="100%" stop-color="rgba(253,224,71,0)"/>
+              </radialGradient>
+            </defs>
+            <ellipse cx="34" cy="24" rx="30" ry="18" fill="url(#${rId})"/>
+            <path d="M8 35 L13 10 L25 22 L34 4 L43 22 L55 10 L60 35 Z" fill="url(#${gId})" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/>
+            <circle cx="13" cy="9" r="3" fill="#38bdf8" stroke="#fff" stroke-width="1"/>
+            <circle cx="34" cy="4" r="3.4" fill="#f43f5e" stroke="#fef9c3" stroke-width="1"/>
+            <circle cx="55" cy="9" r="3" fill="#4ade80" stroke="#fff" stroke-width="1"/>
+            <rect x="10" y="31" width="48" height="5" rx="2.5" fill="#7f1d1d" stroke="#fde047" stroke-width="1.2"/>
+            ${sparkleSvg(6, 20, 4, '#fff')}
+            ${sparkleSvg(62, 20, 4, '#fef08a')}
           </svg>
         </div>
         <div class="card-plus-txt mega">+10</div>
@@ -2247,23 +2650,29 @@
       </div>`;
     }
     if (v === 'roulette') {
-      return `<div class="card-art" style="width:52px;height:52px;">
+      return `<div class="card-art" style="width:54px;height:54px;">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="34" r="22" fill="#0f172a" stroke="#fff" stroke-width="3"/>
-          <path d="M32 34 L32 12 A22 22 0 0 1 54 34 Z" fill="#ef4444"/>
-          <path d="M32 34 L54 34 A22 22 0 0 1 32 56 Z" fill="#2563eb"/>
-          <path d="M32 34 L32 56 A22 22 0 0 1 10 34 Z" fill="#22c55e"/>
-          <path d="M32 34 L10 34 A22 22 0 0 1 32 12 Z" fill="#facc15"/>
-          <circle cx="32" cy="34" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
-          <polygon points="32,14 25,2 39,2" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+          <circle cx="32" cy="35" r="24" fill="#0f172a" stroke="#fde047" stroke-width="2.5"/>
+          <path d="M32 35 L32 14 A21 21 0 0 1 53 35 Z" fill="#ef4444"/>
+          <path d="M32 35 L53 35 A21 21 0 0 1 32 56 Z" fill="#2563eb"/>
+          <path d="M32 35 L32 56 A21 21 0 0 1 11 35 Z" fill="#22c55e"/>
+          <path d="M32 35 L11 35 A21 21 0 0 1 32 14 Z" fill="#facc15"/>
+          <line x1="32" y1="14" x2="32" y2="56" stroke="#fff" stroke-width="1.6"/>
+          <line x1="11" y1="35" x2="53" y2="35" stroke="#fff" stroke-width="1.6"/>
+          <circle cx="32" cy="14" r="2.2" fill="#fff"/><circle cx="53" cy="35" r="2.2" fill="#fff"/>
+          <circle cx="32" cy="56" r="2.2" fill="#fff"/><circle cx="11" cy="35" r="2.2" fill="#fff"/>
+          <circle cx="32" cy="35" r="6.5" fill="#fff" stroke="#0f172a" stroke-width="2.2"/>
+          <circle cx="32" cy="35" r="2.5" fill="#ef4444"/>
+          <polygon points="32,16 25,2 39,2" fill="#fef08a" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+          ${sparkleSvg(52, 13, 4.2, '#fef08a')}
         </svg>
       </div><div class="card-sub">ROULETTE</div>`;
     }
     if (v === '7') {
-      return `<div class="card-num">7</div><div class="card-sub">⇄ SWAP</div>`;
+      return `<div class="card-num" style="line-height:0.95;">7</div><div class="card-sub">⇄ SWAP</div>`;
     }
     if (v === '0') {
-      return `<div class="card-num">0</div><div class="card-sub">↻ PASS</div>`;
+      return `<div class="card-num" style="line-height:0.95;">0</div><div class="card-sub">↻ PASS</div>`;
     }
     const ul = (v === '6' || v === '9') ? 'underline' : '';
     return `<div class="card-num ${ul}">${String(v).replace(/[^0-9?]/g, '')}</div>`;
@@ -2565,17 +2974,27 @@
     }
   }
 
-  function handleHumanCardClick(card, cardBtnEl = null) {
+  function handleHumanCardClick(card, cardBtnEl = null, dragState = null) {
     if (!waitingForHuman || busy || state.gameOver) return;
     const viewIdx = getViewingPlayerIndex();
     const human = state.players[viewIdx];
     const top = state.discard[state.discard.length - 1];
     if (!human || state.currentIdx !== viewIdx || !engine.isPlayable(state, card, top)) {
-      toast('এই কার্ডটি এখন খেলা যাবে না!'); return;
+      if (cardBtnEl) {
+        cardBtnEl.classList.remove('denied-wiggle');
+        void cardBtnEl.offsetWidth;
+        cardBtnEl.classList.add('denied-wiggle');
+      }
+      toast('এই কার্ডটি এখন খেলা যাবে না!');
+      return;
     }
-    pendingThrowOrigin = cardBtnEl
-      ? { cardId: card.id, rect: cardBtnEl.getBoundingClientRect() }
-      : null;
+    if (dragState && dragState.rect) {
+      pendingThrowOrigin = { cardId: card.id, dragState };
+    } else if (cardBtnEl) {
+      pendingThrowOrigin = { cardId: card.id, dragState: { rect: cardBtnEl.getBoundingClientRect(), rot: 0, scale: 1 } };
+    } else {
+      pendingThrowOrigin = null;
+    }
     waitingForHuman = false;
     if (card.color === 'wild') {
       pendingWildCard = card;
@@ -2613,16 +3032,16 @@
   }
 
   function submitHumanPlay(card, color, swapTarget) {
-    const originRect = (pendingThrowOrigin && pendingThrowOrigin.cardId === card.id)
-      ? pendingThrowOrigin.rect
+    const origin = (pendingThrowOrigin && pendingThrowOrigin.cardId === card.id)
+      ? pendingThrowOrigin.dragState
       : null;
     pendingThrowOrigin = null;
     const viewIdx = getViewingPlayerIndex();
     if (isOnlineMode() && socket) {
-      // Optimistic throw from clicked hand position for instant tactile feel
+      // Optimistic throw from exact clicked/dragged position for zero-latency feel
       if (card && card.id > 0) {
         optimisticPlayedIds.add(card.id);
-        animateThrowCards([card], viewIdx, originRect, true);
+        animateThrowCards([card], viewIdx, origin, true);
       }
       socket.emit('player_action', {
         kind: 'play',
@@ -2632,7 +3051,177 @@
       });
       return;
     }
-    applyOfflinePlay(state.players[viewIdx], card, color, swapTarget, originRect);
+    applyOfflinePlay(state.players[viewIdx], card, color, swapTarget, origin);
+  }
+
+  // Unified Tap + Swipe/Drag-to-Throw (Touch & Mouse Pointer Events)
+  function attachCardSwipeHandlers(btn, card, isPlayableNow) {
+    let pointerId = null;
+    let mode = 'idle'; // 'idle' | 'pending' | 'scroll' | 'drag'
+    let startX = 0, startY = 0, startTime = 0;
+    let lastX = 0, lastY = 0, lastTime = 0;
+    let vx = 0, vy = 0;
+    let ghost = null;
+    let baseRect = null;
+    let curRot = 0;
+    let dropReadyNotified = false;
+    let suppressClick = false;
+
+    const cleanupDrag = () => {
+      if (ghost) { ghost.remove(); ghost = null; }
+      btn.classList.remove('dragging-ghost');
+      els.discardRing.classList.remove('drop-ready');
+      pointerId = null;
+      mode = 'idle';
+      dropReadyNotified = false;
+    };
+
+    const isOverDiscardRing = (clientX, clientY) => {
+      const r = els.discardRing.getBoundingClientRect();
+      return clientX >= r.left - 24 && clientX <= r.right + 24 && clientY >= r.top - 24 && clientY <= r.bottom + 24;
+    };
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      ensureAudio();
+      pointerId = e.pointerId;
+      mode = 'pending';
+      startX = lastX = e.clientX;
+      startY = lastY = e.clientY;
+      startTime = lastTime = performance.now();
+      vx = 0;
+      vy = 0;
+      curRot = 0;
+      dropReadyNotified = false;
+    });
+
+    btn.addEventListener('pointermove', (e) => {
+      if (pointerId !== e.pointerId || mode === 'idle' || mode === 'scroll') return;
+      const now = performance.now();
+      const dt = Math.max(8, now - lastTime);
+      vx = (e.clientX - lastX) / dt;
+      vy = (e.clientY - lastY) / dt;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastTime = now;
+
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (mode === 'pending') {
+        if (Math.hypot(dx, dy) < 10) return;
+        // Horizontal drag yields cleanly to .hand-platform horizontal scrolling
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+          mode = 'scroll';
+          return;
+        }
+        // Upward drag on non-playable card gives playful denied wiggle
+        if (!isPlayableNow || !waitingForHuman || busy || state.gameOver) {
+          if (dy < -16) {
+            mode = 'scroll';
+            suppressClick = true;
+            btn.classList.remove('denied-wiggle');
+            void btn.offsetWidth;
+            btn.classList.add('denied-wiggle');
+            toast('এই কার্ডটি এখন খেলা যাবে না!');
+          }
+          return;
+        }
+        // Lock into drag-to-throw mode with floating unclipped clone
+        mode = 'drag';
+        baseRect = btn.getBoundingClientRect();
+        ghost = renderCardEl(card, 'fly-card dragging');
+        ghost.style.width = `${baseRect.width}px`;
+        ghost.style.height = `${baseRect.height}px`;
+        ghost.style.transform = `translate3d(${baseRect.left}px, ${baseRect.top}px, 0) scale(1.12)`;
+        els.flyLayer.appendChild(ghost);
+        btn.classList.add('dragging-ghost');
+        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+
+      if (mode === 'drag' && ghost && baseRect) {
+        e.preventDefault();
+        curRot = Math.max(-22, Math.min(22, vx * 18 + dx * 0.04));
+        const x = baseRect.left + dx;
+        const y = baseRect.top + dy;
+        ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.12) rotate(${curRot}deg)`;
+
+        const ready = dy <= -68 || vy < -0.52 || isOverDiscardRing(e.clientX, e.clientY);
+        els.discardRing.classList.toggle('drop-ready', ready);
+        if (ready && !dropReadyNotified) {
+          dropReadyNotified = true;
+          try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+        } else if (!ready) {
+          dropReadyNotified = false;
+        }
+      }
+    });
+
+    const finishPointer = (e, cancelled) => {
+      if (pointerId !== e.pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const totalDist = Math.hypot(dx, dy);
+
+      if (mode === 'drag' && ghost && baseRect) {
+        suppressClick = true;
+        const ready = !cancelled && (dy <= -68 || vy < -0.52 || isOverDiscardRing(e.clientX, e.clientY));
+        const frozenRot = curRot;
+        const activeGhost = ghost;
+        ghost = null;
+        els.discardRing.classList.remove('drop-ready');
+        pointerId = null;
+        mode = 'idle';
+        dropReadyNotified = false;
+
+        if (ready) {
+          const dropRect = {
+            left: baseRect.left + dx,
+            top: baseRect.top + dy,
+            width: baseRect.width,
+            height: baseRect.height
+          };
+          activeGhost.remove();
+          btn.classList.remove('dragging-ghost');
+          handleHumanCardClick(card, null, { rect: dropRect, rot: frozenRot, scale: 1.12 });
+        } else {
+          // Smooth spring snap-back into hand slot
+          const anim = activeGhost.animate([
+            { transform: `translate3d(${baseRect.left + dx}px, ${baseRect.top + dy}px, 0) scale(1.12) rotate(${frozenRot}deg)` },
+            { transform: `translate3d(${baseRect.left}px, ${baseRect.top}px, 0) scale(1) rotate(0deg)` }
+          ], {
+            duration: 240,
+            easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+            fill: 'forwards'
+          });
+          const done = () => { activeGhost.remove(); btn.classList.remove('dragging-ghost'); };
+          anim.onfinish = done;
+          anim.oncancel = done;
+          setTimeout(done, 300);
+        }
+        return;
+      }
+
+      const wasPending = mode === 'pending';
+      cleanupDrag();
+      if (!cancelled && wasPending && totalDist < 10) {
+        suppressClick = true;
+        handleHumanCardClick(card, btn);
+      }
+    };
+
+    btn.addEventListener('pointerup', (e) => finishPointer(e, false));
+    btn.addEventListener('pointercancel', (e) => finishPointer(e, true));
+
+    // Keyboard / fallback click support (Enter/Space)
+    btn.addEventListener('click', (e) => {
+      if (suppressClick) {
+        suppressClick = false;
+        e.preventDefault();
+        return;
+      }
+      handleHumanCardClick(card, btn);
+    });
   }
 
   function handleHumanDraw() {
@@ -2743,7 +3332,7 @@
       const btn = document.createElement('button');
       btn.className = `hand-card-btn ${ok ? 'playable' : 'unplayable'} ${c.id === lastDrawnId ? 'newly-drawn' : ''}`;
       btn.appendChild(renderCardEl(c));
-      btn.addEventListener('click', () => handleHumanCardClick(c, btn));
+      attachCardSwipeHandlers(btn, c, ok);
       els.playerHand.appendChild(btn);
     }
   }
@@ -2947,9 +3536,26 @@
   document.getElementById('rules-btn').addEventListener('click', () => { els.menuPopover.classList.remove('open'); els.rulesModal.classList.add('open'); });
   document.getElementById('close-rules-btn').addEventListener('click', () => els.rulesModal.classList.remove('open'));
   els.rulesModal.addEventListener('click', (e) => { if (e.target === els.rulesModal) els.rulesModal.classList.remove('open'); });
+  function updateMusicButtonUI() {
+    if (!els.musicBtn) return;
+    els.musicBtn.textContent = musicEnabled ? '🎵 মিউজিক: চালু' : '🔇 মিউজিক: বন্ধ';
+  }
   els.muteBtn.addEventListener('click', () => {
     muted = !muted;
     els.muteBtn.textContent = muted ? '🔇 সাউন্ড: বন্ধ' : '🔊 সাউন্ড: চালু';
+    syncBgm();
+  });
+  els.musicBtn.addEventListener('click', () => {
+    musicEnabled = !musicEnabled;
+    try { localStorage.setItem(MUSIC_PREF_KEY, musicEnabled ? 'on' : 'off'); } catch (_) {}
+    updateMusicButtonUI();
+    if (musicEnabled && !muted) {
+      ensureAudio();
+      toast('🎵 ব্যাকগ্রাউন্ড মিউজিক চালু');
+    } else {
+      syncBgm();
+      toast('🔇 ব্যাকগ্রাউন্ড মিউজিক বন্ধ');
+    }
   });
   document.getElementById('restart-btn').addEventListener('click', () => {
     els.menuPopover.classList.remove('open');
@@ -2964,6 +3570,7 @@
   window.addEventListener('load', () => {
     renderSeatConfigs();
     updateSpeedButtonUI();
+    updateMusicButtonUI();
     const params = new URLSearchParams(window.location.search);
     const inviteCode = (params.get('room') || '').trim();
     if (/^\d{4}$/.test(inviteCode)) {
