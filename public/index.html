@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>UNO Show 'em No Mercy — Arena Edition</title>
 <script src="/socket.io/socket.io.js"></script>
+<script src="game-engine.js"></script>
 <style>
   :root {
     --red: #f43f5e;
@@ -390,20 +391,6 @@
     align-items: center;
     justify-content: center;
   }
-  .mini-back-oval {
-    width: 82%;
-    height: 70%;
-    border-radius: 50%;
-    background: #ef4444;
-    transform: rotate(-28deg);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 7.5px;
-    font-weight: 900;
-    color: #fde047;
-    letter-spacing: -0.2px;
-  }
 
   /* CENTER TABLE */
   .table-center {
@@ -455,6 +442,28 @@
     box-shadow: 0 0 24px rgba(253, 224, 71, 0.65);
     animation: pulseBadge 0.6s infinite alternate;
   }
+  .turn-timer-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 900;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1.5px solid #38bdf8;
+    color: #bae6fd;
+  }
+  .turn-timer-pill.urgent {
+    background: rgba(153, 27, 27, 0.92);
+    border-color: #fde047;
+    color: #fef08a;
+    animation: pulseBadge 0.5s infinite alternate;
+  }
+  .opp-seat.disconnected { opacity: 0.68; }
+  .room-member.offline { opacity: 0.6; }
+  .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
+  .menu-item:disabled:hover { background: rgba(255,255,255,0.08); }
 
   .piles-stage {
     position: relative;
@@ -1284,6 +1293,7 @@
         <span id="active-color-text">রঙ: লাল</span>
       </div>
       <div class="stack-banner" id="stack-banner" style="display:none;">🔥 স্ট্যাক: +0</div>
+      <div class="turn-timer-pill" id="turn-timer-pill" style="display:none;">⏱️ 45s</div>
     </div>
 
     <div class="piles-stage">
@@ -1371,8 +1381,9 @@
         <div id="room-conn-status" style="font-size:11.5px; color:#86efac; text-align:center; font-weight:700; margin-bottom:2px;">🟡 কানেক্ট হচ্ছে…</div>
         <div style="font-size:11.5px; color:#94a3b8; text-align:center;">এই কোডটি বন্ধুকে দিন</div>
         <div class="room-code-big" id="room-code-display">----</div>
-        <div style="display:flex; gap:6px; justify-content:center; margin-bottom:6px;">
+        <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin-bottom:6px;">
           <button class="icon-btn" id="copy-code-btn">📋 কোড কপি</button>
+          <button class="icon-btn" id="copy-link-btn">🔗 লিংক কপি</button>
           <button class="icon-btn" id="add-bot-room-btn" style="display:none;">🤖 + বট যোগ</button>
         </div>
         <div class="room-members" id="room-members"></div>
@@ -1422,6 +1433,7 @@
       <button class="color-choice green" data-color="green">🟢 সবুজ</button>
       <button class="color-choice yellow" data-color="yellow">🟡 হলুদ</button>
     </div>
+    <button class="secondary-btn" id="cancel-color-btn" style="margin-top:12px;">বাতিল করুন</button>
   </div>
 </div>
 
@@ -1431,6 +1443,7 @@
     <h2>🔄 ৭ কার্ড! হাত অদলবদল করুন</h2>
     <p>কোন প্লেয়ারের সাথে আপনার পুরো হাতের কার্ড বদল করবেন?</p>
     <div class="swap-list" id="swap-list"></div>
+    <button class="secondary-btn" id="cancel-swap-btn" style="margin-top:12px;">বাতিল করুন</button>
   </div>
 </div>
 
@@ -1467,12 +1480,15 @@
 (() => {
   'use strict';
 
-  const COLORS = ['red', 'blue', 'green', 'yellow'];
-  const COLOR_BN = { red: 'লাল', blue: 'নীল', green: 'সবুজ', yellow: 'হলুদ', wild: 'ওয়াইল্ড' };
-  const COLOR_HEX = { red: '#ef4444', blue: '#3b82f6', green: '#22c55e', yellow: '#facc15' };
-  const AVATARS = ['😎', '🦊', '🐯', '🐼'];
+  const engine = window.UnoEngine;
+  if (!engine) {
+    document.getElementById('ticker').textContent = 'game-engine.js লোড হয়নি — পেজটি রিলোড করুন।';
+    return;
+  }
+
+  const { COLORS, COLOR_BN, COLOR_HEX, AVATARS, MERCY_LIMIT } = engine;
   const DEFAULT_NAMES = ['আপনি', 'রাফি', 'তানহা', 'সাকিব'];
-  const MERCY_LIMIT = 25;
+  const SESSION_KEY = 'uno_no_mercy_session_v1';
 
   // Spawn decorative arena floating triangles
   (function initBgDecor() {
@@ -1542,7 +1558,15 @@
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 2.5 + Math.random() * 6.5;
-      particles.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 2, r: 3 + Math.random() * 4.5, color: colors[Math.floor(Math.random() * colors.length)], life: 1, decay: 0.016 + Math.random() * 0.018 });
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2,
+        r: 3 + Math.random() * 4.5,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        life: 1,
+        decay: 0.016 + Math.random() * 0.018
+      });
     }
     if (!fxRaf) fxLoop();
   }
@@ -1559,7 +1583,7 @@
     if (particles.length > 0) fxRaf = requestAnimationFrame(fxLoop); else fxRaf = null;
   }
 
-  // Lobby & P2P State
+  // Lobby & Online Room State
   let gameMode = 'solo'; // 'solo' | 'pass' | 'room-host' | 'room-client'
   let passCount = 4;
   let seatConfigs = [
@@ -1574,24 +1598,32 @@
   let hostSocketId = '';
   let roomMembers = [];
   let myRoomSeatIdx = 0;
+  let turnDeadline = null;
+  let gradUid = 1;
 
-  // Game State
-  let players = [];
-  let deck = [];
-  let discard = []; // full pile with visual angle metadata
-  let currentColor = 'red';
-  let currentIdx = 0;
-  let direction = 1;
-  let pendingDraw = 0;
-  let minStackVal = 0;
-  let gameOver = false;
+  // Shared Game State (matches UnoEngine contract)
+  const state = {
+    players: [],
+    deck: [],
+    discard: [],
+    currentColor: 'red',
+    currentIdx: 0,
+    direction: 1,
+    pendingDraw: 0,
+    minStackVal: 0,
+    gameOver: false,
+    ticker: '',
+    winnerTitle: '',
+    winnerDesc: '',
+    cardUid: 1
+  };
+
   let waitingForHuman = false;
   let busy = false;
   let botSpeedFast = false;
   let lastDrawnId = null;
   let pendingWildCard = null;
   let botTimer = null;
-  let cardUid = 1;
   let lastHumanViewIdx = -1;
 
   const els = {
@@ -1602,6 +1634,7 @@
     activeColorDot: document.getElementById('active-color-dot'),
     activeColorText: document.getElementById('active-color-text'),
     stackBanner: document.getElementById('stack-banner'),
+    turnTimerPill: document.getElementById('turn-timer-pill'),
     deckBtn: document.getElementById('deck-btn'),
     deckCountTag: document.getElementById('deck-count-tag'),
     discardRing: document.getElementById('discard-ring'),
@@ -1643,86 +1676,44 @@
     roomStatusBox: document.getElementById('room-status-box'),
     roomCodeDisplay: document.getElementById('room-code-display'),
     roomMembers: document.getElementById('room-members'),
-    startRoomBtn: document.getElementById('start-room-btn')
+    startRoomBtn: document.getElementById('start-room-btn'),
+    roomPlayerName: document.getElementById('room-player-name'),
+    joinCodeInput: document.getElementById('join-code-input')
   };
 
-  function makeCard(color, value) {
-    return {
-      id: cardUid++,
-      color,
-      value,
-      rot: Math.floor(Math.random() * 34) - 17,
-      ox: Math.floor(Math.random() * 14) - 7,
-      oy: Math.floor(Math.random() * 14) - 7
-    };
+  function saveSession(rc, token, name) {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ roomCode: rc, token, name }));
+    } catch (_) {}
   }
-
-  function buildDeck() {
-    const d = [];
-    for (const c of COLORS) {
-      d.push(makeCard(c, '0'));
-      for (let n = 1; n <= 9; n++) {
-        d.push(makeCard(c, String(n)));
-        d.push(makeCard(c, String(n)));
-      }
-      for (const act of ['skip', 'reverse', 'skip_all', 'discard_all', '+2', '+4']) {
-        d.push(makeCard(c, act));
-        d.push(makeCard(c, act));
-      }
-    }
-    for (let i = 0; i < 4; i++) {
-      d.push(makeCard('wild', 'rev+4'));
-      d.push(makeCard('wild', '+6'));
-      d.push(makeCard('wild', '+10'));
-      d.push(makeCard('wild', 'roulette'));
-    }
-    return shuffle(d);
+  function loadSession() {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && /^\d{4}$/.test(parsed.roomCode) && typeof parsed.token === 'string') return parsed;
+    } catch (_) {}
+    return null;
   }
-
-  function shuffle(arr) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-  }
-
-  function drawOneFromDeck() {
-    if (deck.length === 0) {
-      if (discard.length <= 1) {
-        deck = shuffle(buildDeck().slice(0, 60));
-      } else {
-        const top = discard.pop();
-        deck = shuffle(discard);
-        discard = [top];
-      }
-    }
-    return deck.pop();
-  }
-
-  function drawValue(card) {
-    if (!card) return 0;
-    if (card.value === '+2') return 2;
-    if (card.value === '+4' || card.value === 'rev+4') return 4;
-    if (card.value === '+6') return 6;
-    if (card.value === '+10') return 10;
-    return 0;
-  }
-
-  function isPlayable(card, top) {
-    if (pendingDraw > 0) return drawValue(card) >= minStackVal;
-    if (card.color === 'wild') return true;
-    if (card.color === currentColor) return true;
-    if (top && card.value === top.value) return true;
-    return false;
+  function clearSession() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
   }
 
   function toast(msg, isDanger = false) {
+    if (!msg) return;
     const t = document.createElement('div');
     t.className = 'toast' + (isDanger ? ' danger' : '');
     t.textContent = msg;
     els.toastWrap.appendChild(t);
-    setTimeout(() => t.remove(), 2300);
+    setTimeout(() => t.remove(), 2400);
+  }
+  function showToasts(toasts) {
+    if (!Array.isArray(toasts)) return;
+    toasts.forEach((t, i) => {
+      if (!t || !t.text) return;
+      if (i === 0) toast(t.text, Boolean(t.isDanger));
+      else setTimeout(() => toast(t.text, Boolean(t.isDanger)), i * 260);
+    });
   }
 
   function screenShake(flash = false) {
@@ -1738,7 +1729,26 @@
 
   function setTicker(msg) { els.ticker.textContent = msg; }
 
-  // Socket.IO Server Client Functions
+  function updateSpeedButtonUI() {
+    const isClient = gameMode === 'room-client';
+    els.speedBtn.disabled = isClient;
+    const label = botSpeedFast ? '🚀 বট স্পিড: ফাস্ট' : '⚡ বট স্পিড: নরমাল';
+    els.speedBtn.textContent = isClient ? `${label} (হোস্ট)` : label;
+  }
+
+  function updateTurnTimerUI() {
+    if (!isOnlineMode() || state.gameOver || !turnDeadline) {
+      els.turnTimerPill.style.display = 'none';
+      return;
+    }
+    const remSec = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+    els.turnTimerPill.style.display = 'inline-flex';
+    els.turnTimerPill.textContent = `⏱️ ${remSec}s`;
+    els.turnTimerPill.classList.toggle('urgent', remSec <= 12);
+  }
+  setInterval(updateTurnTimerUI, 250);
+
+  // Socket.IO Client
   function setRoomError(msg) {
     const box = document.getElementById('room-error-box');
     box.style.display = msg ? 'block' : 'none';
@@ -1748,6 +1758,10 @@
     const el = document.getElementById('room-conn-status');
     if (el) { el.textContent = msg; el.style.color = color; }
   }
+  function isOnlineMode() {
+    return gameMode === 'room-host' || gameMode === 'room-client';
+  }
+
   function ensureSocket() {
     if (typeof io === 'undefined') {
       setRoomError('সার্ভারের সাথে সংযোগ পাওয়া যায়নি। গেমটি Node.js সার্ভারে চালিয়ে ওপেন করুন অথবা পাস & প্লে / সোলো মোড খেলুন।');
@@ -1757,10 +1771,35 @@
     socket = io({ transports: ['websocket', 'polling'] });
     socket.on('connect', () => {
       setConnStatus('🟢 সার্ভারের সাথে সংযুক্ত!', '#86efac');
+      const sess = loadSession();
+      if (sess) {
+        if (sess.name && !els.roomPlayerName.value.trim()) els.roomPlayerName.value = sess.name;
+        socket.emit('rejoin_room', { code: sess.roomCode, token: sess.token });
+      }
     });
     socket.on('connect_error', () => {
       setConnStatus('🔴 সার্ভারে কানেক্ট করা যায়নি', '#fca5a5');
       setRoomError('সার্ভার বন্ধ বা স্লিপ থেকে জাগছে—একটু পর আবার চেষ্টা করুন।');
+    });
+    socket.on('disconnect', () => {
+      setConnStatus('🟡 কানেকশন বিচ্ছিন্ন — পুনরায় চেষ্টা হচ্ছে…', '#fde047');
+    });
+    socket.on('session_token', ({ roomCode: rc, token, name }) => {
+      if (rc && token) saveSession(rc, token, name || '');
+    });
+    socket.on('rejoin_failed', () => {
+      clearSession();
+      if (isOnlineMode()) {
+        roomCode = '';
+        roomMembers = [];
+        hostSocketId = '';
+        turnDeadline = null;
+        gameMode = 'solo';
+        els.roomStatusBox.style.display = 'none';
+        els.roomPill.style.display = 'none';
+        updateSpeedButtonUI();
+        updateTurnTimerUI();
+      }
     });
     socket.on('room_error', (msg) => {
       setRoomError(msg);
@@ -1769,42 +1808,69 @@
     socket.on('lobby_update', (data) => {
       roomCode = data.roomCode;
       hostSocketId = data.hostSocketId;
-      roomMembers = data.members;
+      roomMembers = data.members || [];
+      botSpeedFast = Boolean(data.botSpeedFast);
       const isHost = socket.id === hostSocketId;
       gameMode = isHost ? 'room-host' : 'room-client';
       const me = roomMembers.find(m => m.socketId === socket.id);
       if (me) myRoomSeatIdx = me.seatIdx;
       setRoomError('');
       setConnStatus(isHost ? '🟢 রুম লাইভ! বন্ধুদের অপেক্ষায়…' : '🟢 রুমে যুক্ত হয়েছেন! খেলা শুরুর অপেক্ষা…', '#86efac');
+      updateSpeedButtonUI();
       renderRoomLobby();
     });
     socket.on('game_started', ({ roomCode: rc }) => {
       els.lobbyModal.classList.remove('open');
       els.gameoverModal.classList.remove('open');
+      els.colorModal.classList.remove('open');
+      els.swapModal.classList.remove('open');
+      els.passCurtain.classList.remove('open');
       els.roomPill.style.display = 'inline-flex';
       els.roomPill.textContent = `রুম: ${rc}`;
       SFX.play();
     });
     socket.on('game_state', (st) => {
       myRoomSeatIdx = st.seatIdx;
+      if (st.hostSocketId) hostSocketId = st.hostSocketId;
       gameMode = (socket && socket.id === hostSocketId) ? 'room-host' : 'room-client';
-      players = st.players;
-      currentColor = st.currentColor;
-      currentIdx = st.currentIdx;
-      direction = st.direction;
-      pendingDraw = st.pendingDraw;
-      minStackVal = st.minStackVal;
-      gameOver = st.gameOver;
-      discard = st.recentDiscard || [];
-      deck = new Array(st.deckCount || 0).fill(null);
-      waitingForHuman = !gameOver && currentIdx === myRoomSeatIdx;
+      state.players = st.players;
+      state.currentColor = st.currentColor;
+      state.currentIdx = st.currentIdx;
+      state.direction = st.direction;
+      state.pendingDraw = st.pendingDraw;
+      state.minStackVal = st.minStackVal;
+      state.gameOver = st.gameOver;
+      state.discard = st.recentDiscard || [];
+      state.deck = new Array(st.deckCount || 0).fill(null);
+      state.ticker = st.ticker || '';
+      botSpeedFast = Boolean(st.botSpeedFast);
+      turnDeadline = st.turnDeadline || null;
+      lastDrawnId = st.lastDrawnId || null;
+
+      waitingForHuman = !state.gameOver && state.currentIdx === myRoomSeatIdx;
       busy = false;
-      setTicker(st.ticker || '');
-      if (st.toast) toast(st.toast.text, st.toast.isDanger);
+      setTicker(state.ticker);
+      updateSpeedButtonUI();
+      updateTurnTimerUI();
+
+      if (Array.isArray(st.toasts) && st.toasts.length) {
+        showToasts(st.toasts);
+      } else if (st.toast) {
+        toast(st.toast.text, st.toast.isDanger);
+      }
+
       if (st.sfx && SFX[st.sfx]) SFX[st.sfx]();
       if (st.sfx === 'boom' || st.sfx === 'ko') screenShake(true);
-      if (st.sfx === 'win') spawnBurst(window.innerWidth / 2, window.innerHeight * 0.35, ['#fde047', '#f97316', '#ef4444', '#22c55e', '#3b82f6'], 70);
-      if (gameOver) {
+      if (Array.isArray(st.burstColors) && st.burstColors.length) {
+        spawnBurst(window.innerWidth / 2, window.innerHeight / 2, st.burstColors, 24);
+      }
+      if (st.sfx === 'win') {
+        spawnBurst(window.innerWidth / 2, window.innerHeight * 0.35, ['#fde047', '#f97316', '#ef4444', '#22c55e', '#3b82f6'], 70);
+      }
+
+      if (state.gameOver) {
+        els.colorModal.classList.remove('open');
+        els.swapModal.classList.remove('open');
         els.gameoverTitle.textContent = st.winnerTitle || 'খেলা শেষ!';
         els.gameoverDesc.textContent = st.winnerDesc || '';
         els.gameoverModal.classList.add('open');
@@ -1813,34 +1879,31 @@
     });
     return socket;
   }
-  function broadcastState() {}
-  function sendToAllClients() {}
-  function postRoom() {}
-  function destroyPeer() {
+
+  function leaveServerRoom() {
+    clearSession();
     if (socket) {
       try { socket.emit('leave_room'); } catch (_) {}
     }
   }
-  function setupPeerHost() {
+  function hostServerRoom() {
     setRoomError('');
     const s = ensureSocket();
     if (!s) return;
-    const name = document.getElementById('room-player-name').value.trim() || 'হোস্ট';
+    const name = els.roomPlayerName.value.trim() || 'হোস্ট';
     s.emit('host_room', { name });
   }
-  function setupPeerClient() {
+  function joinServerRoom() {
     setRoomError('');
-    const code = document.getElementById('join-code-input').value.trim();
+    const code = els.joinCodeInput.value.trim();
     if (!/^\d{4}$/.test(code)) { setRoomError('সঠিক ৪ ডিজিট সংখ্যা কোড লিখুন।'); return; }
     const s = ensureSocket();
     if (!s) return;
-    const name = document.getElementById('room-player-name').value.trim() || 'বন্ধু';
+    const name = els.roomPlayerName.value.trim() || 'বন্ধু';
     s.emit('join_room', { code, name });
   }
-  function isOnlineMode() {
-    return gameMode === 'room-host' || gameMode === 'room-client';
-  }
 
+  // Card Art SVG Helpers
   function miniStackSvg(c1, c2, c3, countLabel = '') {
     return `<svg viewBox="0 0 64 46" aria-hidden="true">
       <g transform="translate(8,8) rotate(-18 14 18)">
@@ -1927,11 +1990,12 @@
       </div>`;
     }
     if (v === '+10') {
+      const gId = `crownGrad_${gradUid++}`;
       return `<div class="card-num-badge">
         <div class="card-art" style="height:32px;">
           <svg viewBox="0 0 64 40" aria-hidden="true">
-            <path d="M6 34 L12 10 L24 22 L32 4 L40 22 L52 10 L58 34 Z" fill="url(#crownGrad)" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
-            <defs><linearGradient id="crownGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs>
+            <path d="M6 34 L12 10 L24 22 L32 4 L40 22 L52 10 L58 34 Z" fill="url(#${gId})" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+            <defs><linearGradient id="${gId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#dc2626"/></linearGradient></defs>
           </svg>
         </div>
         <div class="card-plus-txt mega">+10</div>
@@ -1958,7 +2022,7 @@
       return `<div class="card-num">0</div><div class="card-sub">↻ PASS</div>`;
     }
     const ul = (v === '6' || v === '9') ? 'underline' : '';
-    return `<div class="card-num ${ul}">${v}</div>`;
+    return `<div class="card-num ${ul}">${String(v).replace(/[^0-9?]/g, '')}</div>`;
   }
 
   function cardCornerText(card) {
@@ -1966,15 +2030,16 @@
       'skip': '⊘', 'reverse': '⇄', 'skip_all': '⏭', 'discard_all': '⌧',
       '+2': '+2', '+4': '+4', 'rev+4': '+4', '+6': '+6', '+10': '+10', 'roulette': '✦'
     };
-    return map[card.value] || card.value;
+    return map[card.value] || String(card.value).replace(/[^0-9?]/g, '');
   }
 
   function renderCardEl(card, extraClass = '') {
     const corner = cardCornerText(card);
     const foilClass = card.value === '+6' ? 'foil-6' : (card.value === '+10' ? 'foil-10' : '');
-    const isRareWild = card.color === 'wild';
+    const safeColor = COLORS.includes(card.color) ? card.color : 'wild';
+    const isRareWild = safeColor === 'wild';
     const div = document.createElement('div');
-    div.className = `uno-card card-${card.color} ${foilClass} ${extraClass}`;
+    div.className = `uno-card card-${safeColor} ${foilClass} ${extraClass}`;
     div.innerHTML = `
       <div class="card-inner">
         ${isRareWild ? '<div class="foil-sweep"></div>' : ''}
@@ -2000,23 +2065,45 @@
     return wrap;
   }
 
+  // XSS-safe opponent seat builder (uses textContent for untrusted names)
   function renderOpponentSeat(p, pos) {
     const pct = Math.min(100, Math.round((p.hand.length / MERCY_LIMIT) * 100));
     const lvl = p.hand.length >= 20 ? 'danger' : p.hand.length >= 14 ? 'warn' : '';
     const seat = document.createElement('div');
-    seat.className = `opp-seat ${pos} ${currentIdx === p.id && !gameOver ? 'active' : ''} ${p.eliminated ? 'eliminated' : ''}`;
+    seat.className = `opp-seat ${pos} ${state.currentIdx === p.id && !state.gameOver ? 'active' : ''} ${p.eliminated ? 'eliminated' : ''} ${p.disconnected ? 'disconnected' : ''}`;
 
     const prof = document.createElement('div');
     prof.className = 'opp-profile';
-    prof.innerHTML = `
-      <div class="avatar-ring">
-        <div class="avatar-inner">${p.avatar}</div>
-        <span class="count-chip ${p.hand.length === 1 ? 'uno' : lvl}">${p.hand.length === 1 ? 'UNO!' : p.hand.length}</span>
-      </div>
-      <div class="opp-name-tag">${p.name}</div>
-      <div class="mini-mercy"><div class="mini-mercy-fill ${lvl}" style="width:${pct}%"></div></div>
-      ${p.eliminated ? '<div class="ko-badge">💀 আউট</div>' : ''}
-    `;
+
+    const ring = document.createElement('div');
+    ring.className = 'avatar-ring';
+    const inner = document.createElement('div');
+    inner.className = 'avatar-inner';
+    inner.textContent = p.avatar;
+    const chip = document.createElement('span');
+    chip.className = `count-chip ${p.hand.length === 1 ? 'uno' : lvl}`;
+    chip.textContent = p.hand.length === 1 ? 'UNO!' : String(p.hand.length);
+    ring.append(inner, chip);
+
+    const nameTag = document.createElement('div');
+    nameTag.className = 'opp-name-tag';
+    nameTag.textContent = p.disconnected ? `${p.name} (অফলাইন)` : p.name;
+
+    const mercy = document.createElement('div');
+    mercy.className = 'mini-mercy';
+    const fill = document.createElement('div');
+    fill.className = `mini-mercy-fill ${lvl}`;
+    fill.style.width = `${pct}%`;
+    mercy.appendChild(fill);
+
+    prof.append(ring, nameTag, mercy);
+
+    if (p.eliminated) {
+      const ko = document.createElement('div');
+      ko.className = 'ko-badge';
+      ko.textContent = '💀 আউট';
+      prof.appendChild(ko);
+    }
 
     const fan = renderMiniFan(p.hand.length, pos === 'top' ? 'horiz' : 'vert');
     seat.appendChild(prof);
@@ -2024,60 +2111,51 @@
     return seat;
   }
 
-  function activePlayers() { return players.filter(p => !p.eliminated); }
-  function nextActiveIndex(fromIdx, steps = 1) {
-    let idx = fromIdx, moved = 0, guard = 0;
-    while (moved < steps && guard < 20) {
-      idx = (idx + direction + players.length) % players.length;
-      if (!players[idx].eliminated) moved++;
-      guard++;
-    }
-    return idx;
-  }
   function getViewingPlayerIndex() {
     if (isOnlineMode()) return myRoomSeatIdx;
     if (gameMode === 'pass') {
-      const p = players[currentIdx];
-      if (p && p.isHuman && !p.eliminated) return currentIdx;
-      if (lastHumanViewIdx >= 0 && players[lastHumanViewIdx]) return lastHumanViewIdx;
-      const fh = players.findIndex(x => x.isHuman);
+      const p = state.players[state.currentIdx];
+      if (p && p.isHuman && !p.eliminated) return state.currentIdx;
+      if (lastHumanViewIdx >= 0 && state.players[lastHumanViewIdx]) return lastHumanViewIdx;
+      const fh = state.players.findIndex(x => x.isHuman);
       return fh >= 0 ? fh : 0;
     }
     return 0;
   }
 
-  function setupPlayersForMode() {
+  function setupOfflinePlayers() {
     if (gameMode === 'solo') {
       const myName = document.getElementById('solo-player-name').value.trim() || 'আপনি';
       return [
-        { id: 0, name: myName, avatar: '😎', isHuman: true, isRemote: false, hand: [], eliminated: false, unoSaid: false },
-        { id: 1, name: 'রাফি', avatar: '🤖', isHuman: false, isRemote: false, hand: [], eliminated: false, unoSaid: false },
-        { id: 2, name: 'তানহা', avatar: '🦊', isHuman: false, isRemote: false, hand: [], eliminated: false, unoSaid: false },
-        { id: 3, name: 'সাকিব', avatar: '🐯', isHuman: false, isRemote: false, hand: [], eliminated: false, unoSaid: false }
+        { id: 0, name: myName, avatar: '😎', isHuman: true, hand: [], eliminated: false, unoSaid: false, disconnected: false },
+        { id: 1, name: 'রাফি', avatar: '🤖', isHuman: false, hand: [], eliminated: false, unoSaid: false, disconnected: false },
+        { id: 2, name: 'তানহা', avatar: '🦊', isHuman: false, hand: [], eliminated: false, unoSaid: false, disconnected: false },
+        { id: 3, name: 'সাকিব', avatar: '🐯', isHuman: false, hand: [], eliminated: false, unoSaid: false, disconnected: false }
       ];
     }
-    if (gameMode === 'pass') {
-      return seatConfigs.slice(0, passCount).map((sc, i) => ({
-        id: i, name: sc.name.trim() || DEFAULT_NAMES[i], avatar: sc.avatar || AVATARS[i], isHuman: sc.isHuman, isRemote: false, hand: [], eliminated: false, unoSaid: false
-      }));
-    }
-    if (gameMode === 'room-host') {
-      const list = roomMembers.map((m, i) => ({
-        id: i, name: m.name, avatar: m.isBot ? '🤖' : AVATARS[i % AVATARS.length], isHuman: !m.isBot, isRemote: !m.isBot && i > 0, hand: [], eliminated: false, unoSaid: false
-      }));
-      if (list.length === 1) list.push({ id: 1, name: 'রাফি (বট)', avatar: '🤖', isHuman: false, isRemote: false, hand: [], eliminated: false, unoSaid: false });
-      return list;
-    }
-    return players;
+    return seatConfigs.slice(0, passCount).map((sc, i) => ({
+      id: i,
+      name: sc.name.trim() || DEFAULT_NAMES[i],
+      avatar: sc.avatar || AVATARS[i],
+      isHuman: sc.isHuman,
+      hand: [],
+      eliminated: false,
+      unoSaid: false,
+      disconnected: false
+    }));
   }
 
   function startNewGame() {
     if (gameMode === 'room-client') { toast('শুধু হোস্ট নতুন গেম শুরু করতে পারবেন!'); return; }
     if (gameMode === 'room-host' && socket) { socket.emit('start_game'); return; }
+
     clearTimeout(botTimer);
-    gameOver = false; busy = false; waitingForHuman = false;
-    pendingWildCard = null; lastDrawnId = null; pendingDraw = 0; minStackVal = 0;
-    direction = 1; currentIdx = 0; lastHumanViewIdx = -1;
+    waitingForHuman = false;
+    busy = false;
+    pendingWildCard = null;
+    lastDrawnId = null;
+    lastHumanViewIdx = -1;
+    turnDeadline = null;
 
     els.colorModal.classList.remove('open');
     els.swapModal.classList.remove('open');
@@ -2085,301 +2163,163 @@
     els.lobbyModal.classList.remove('open');
     els.passCurtain.classList.remove('open');
     els.menuPopover.classList.remove('open');
+    els.roomPill.style.display = 'none';
 
-    if (gameMode === 'room-host') {
-      els.roomPill.style.display = 'inline-flex';
-      els.roomPill.textContent = `রুম: ${roomCode}`;
-      postRoom({ type: 'start' });
-    } else {
-      els.roomPill.style.display = 'none';
-    }
-
-    deck = buildDeck();
-    discard = [];
-    players = setupPlayersForMode();
-
-    for (let r = 0; r < 7; r++) for (const p of players) p.hand.push(drawOneFromDeck());
-    let first = drawOneFromDeck(), tries = 0;
-    while (first.color === 'wild' && tries < 30) { deck.unshift(first); first = drawOneFromDeck(); tries++; }
-    if (first.color === 'wild') first = makeCard('red', '5');
-    first.rot = -6; first.ox = 0; first.oy = 0;
-    discard.push(first);
-    currentColor = first.color;
-
-    setTicker('খেলা শুরু! কার্ড খেলুন বা ডেক থেকে টানুন।');
+    engine.initMatch(state, setupOfflinePlayers());
+    setTicker(state.ticker);
+    updateSpeedButtonUI();
+    updateTurnTimerUI();
     render();
-    startTurn(true);
+    startOfflineTurn(true);
   }
 
-  function checkMercy(player) {
-    if (!player.eliminated && player.hand.length >= MERCY_LIMIT) {
-      player.eliminated = true;
-      deck.push(...player.hand);
-      player.hand = [];
-      shuffle(deck);
-      SFX.ko();
-      screenShake(true);
-      spawnBurst(window.innerWidth / 2, window.innerHeight / 2, ['#ef4444', '#f97316', '#fde047'], 48);
-      const msg = `💀 ${player.name} ২৫+ কার্ডে নো মার্সি আউট!`;
-      toast(msg, true);
-      setTicker(msg);
-      broadcastState(msg, true);
-      return true;
-    }
-    return false;
-  }
-
-  function checkWinner() {
-    const alive = activePlayers();
-    const emptyWinner = alive.find(p => p.hand.length === 0);
-    if (emptyWinner) { endGame(emptyWinner, `${emptyWinner.name} সব কার্ড শেষ করে চ্যাম্পিয়ন হয়েছেন!`); return true; }
-    if (alive.length === 1) { endGame(alive[0], `বাকি সবাই ২৫ কার্ডে আউট! ${alive[0].name} শেষ টিকে থাকা বিজয়ী!`); return true; }
-    return false;
-  }
-
-  function endGame(winner, desc) {
-    gameOver = true; busy = false; waitingForHuman = false;
+  function finishOfflineGame(winnerInfo) {
+    state.gameOver = true;
+    waitingForHuman = false;
+    busy = false;
     clearTimeout(botTimer);
     els.passCurtain.classList.remove('open');
+    els.colorModal.classList.remove('open');
+    els.swapModal.classList.remove('open');
     SFX.win();
     spawnBurst(window.innerWidth / 2, window.innerHeight * 0.35, ['#fde047', '#f97316', '#ef4444', '#22c55e', '#3b82f6'], 75);
-    els.gameoverTitle.textContent = `🏆 ${winner.name} জিতেছেন!`;
-    els.gameoverDesc.textContent = desc;
+    els.gameoverTitle.textContent = winnerInfo.title;
+    els.gameoverDesc.textContent = winnerInfo.desc;
     els.gameoverModal.classList.add('open');
     render();
-    broadcastState();
   }
 
-  function startTurn(isFirstTurn = false) {
-    if (gameOver || checkWinner()) return;
-    if (players[currentIdx].eliminated) currentIdx = nextActiveIndex(currentIdx, 1);
-    const p = players[currentIdx];
-    const top = discard[discard.length - 1];
+  function startOfflineTurn(isFirstTurn = false) {
+    if (state.gameOver) return;
+    const winnerInfo = engine.checkWinner(state);
+    if (winnerInfo) { finishOfflineGame(winnerInfo); return; }
 
-    if (p.isHuman && !p.isRemote) {
-      waitingForHuman = true; busy = false;
-      const canPlay = p.hand.some(c => isPlayable(c, top));
-      if (pendingDraw > 0) {
-        setTicker(canPlay ? `🔥 +${pendingDraw} স্ট্যাক! বড়/সমান ড্র কার্ড দিন বা +${pendingDraw} নিন।` : `💥 স্ট্যাক করার কার্ড নেই! +${pendingDraw} নিতে হবে।`);
+    if (state.players[state.currentIdx].eliminated) {
+      state.currentIdx = engine.nextActiveIndex(state, state.currentIdx, 1);
+    }
+    const p = state.players[state.currentIdx];
+    const top = state.discard[state.discard.length - 1];
+
+    if (p.isHuman) {
+      waitingForHuman = true;
+      busy = false;
+      const canPlay = p.hand.some(c => engine.isPlayable(state, c, top));
+      if (state.pendingDraw > 0) {
+        setTicker(canPlay
+          ? `🔥 +${state.pendingDraw} স্ট্যাক! বড়/সমান ড্র কার্ড দিন বা +${state.pendingDraw} নিন।`
+          : `💥 স্ট্যাক করার কার্ড নেই! +${state.pendingDraw} নিতে হবে।`);
       } else if (!canPlay) {
         setTicker(`${p.name}, খেলার মতো কার্ড নেই — ডেক থেকে টানুন!`);
       } else {
         setTicker(`${p.name}-এর পালা! হলুদ বর্ডারযুক্ত কার্ডে ট্যাপ করুন।`);
       }
-      const needCurtain = gameMode === 'pass' && players.filter(x => x.isHuman).length > 1 && (isFirstTurn || lastHumanViewIdx !== currentIdx);
-      lastHumanViewIdx = currentIdx;
+      const needCurtain = gameMode === 'pass'
+        && state.players.filter(x => x.isHuman).length > 1
+        && (isFirstTurn || lastHumanViewIdx !== state.currentIdx);
+      lastHumanViewIdx = state.currentIdx;
       render();
-      broadcastState();
       if (needCurtain) {
         els.passAvatar.textContent = p.avatar;
         els.passName.textContent = `${p.name}-এর পালা`;
         els.passSub.textContent = `ডিভাইসটি ${p.name}-এর হাতে দিন। অন্যরা স্ক্রিনের দিকে তাকাবেন না!`;
-        els.passHint.style.display = pendingDraw > 0 ? 'inline-block' : 'none';
-        els.passHint.textContent = `🔥 সাবধান! +${pendingDraw} স্ট্যাক পেনাল্টি চলছে!`;
+        els.passHint.style.display = state.pendingDraw > 0 ? 'inline-block' : 'none';
+        els.passHint.textContent = `🔥 সাবধান! +${state.pendingDraw} স্ট্যাক পেনাল্টি চলছে!`;
         els.passCurtain.classList.add('open');
       }
-    } else if (p.isRemote) {
-      waitingForHuman = false; busy = true;
-      setTicker(`${p.name}-এর খেলার অপেক্ষা করা হচ্ছে…`);
-      render();
-      broadcastState();
     } else {
-      waitingForHuman = false; busy = true;
+      waitingForHuman = false;
+      busy = true;
       setTicker(`${p.name} ভাবছে…`);
       render();
-      broadcastState();
-      botTimer = setTimeout(() => runBotTurn(p), botSpeedFast ? 480 : 950);
+      botTimer = setTimeout(() => runOfflineBotTurn(p), botSpeedFast ? 450 : 850);
     }
   }
 
-  function runBotTurn(bot) {
-    if (gameOver || bot.eliminated) return;
-    const top = discard[discard.length - 1];
-    const playable = bot.hand.filter(c => isPlayable(c, top));
-    if (pendingDraw > 0) {
-      if (playable.length > 0) {
-        playable.sort((a, b) => drawValue(b) - drawValue(a));
-        executePlay(bot, playable[0], pickBestColor(bot), pickSwapTarget(bot));
-      } else {
-        takeStackedPenalty(bot);
-      }
+  function applyOfflinePlay(player, card, chosenColor = null, swapTarget = null) {
+    const res = engine.applyPlayCard(state, player, card, chosenColor, swapTarget);
+    if (!res) return;
+    setTicker(state.ticker);
+    showToasts(res.toasts);
+    if (res.sfx && SFX[res.sfx]) SFX[res.sfx]();
+    if (res.sfx === 'boom' || res.sfx === 'ko') screenShake(true);
+    if (res.burstColors) spawnBurst(window.innerWidth / 2, window.innerHeight / 2, res.burstColors, 24);
+    if (res.winner) { finishOfflineGame(res.winner); return; }
+    startOfflineTurn();
+  }
+
+  function applyOfflineTakePenalty(player) {
+    const res = engine.takeStackedPenalty(state, player);
+    setTicker(state.ticker);
+    showToasts(res.toasts);
+    if (res.sfx && SFX[res.sfx]) SFX[res.sfx]();
+    screenShake(true);
+    if (res.eliminated) {
+      spawnBurst(window.innerWidth / 2, window.innerHeight / 2, ['#ef4444', '#f97316', '#fde047'], 48);
+    }
+    if (res.winner) { finishOfflineGame(res.winner); return; }
+    startOfflineTurn();
+  }
+
+  function applyOfflineDrawUntilPlayable(player, autoPlayFound = false) {
+    const res = engine.drawUntilPlayable(state, player);
+    if (player.hand.length) lastDrawnId = player.hand[player.hand.length - 1].id;
+    setTicker(state.ticker);
+    showToasts(res.toasts);
+    if (res.sfx && SFX[res.sfx]) SFX[res.sfx]();
+    if (res.eliminated) {
+      screenShake(true);
+      spawnBurst(window.innerWidth / 2, window.innerHeight / 2, ['#ef4444', '#f97316', '#fde047'], 48);
+      if (res.winner) { finishOfflineGame(res.winner); return; }
+      state.currentIdx = engine.nextActiveIndex(state, state.currentIdx, 1);
+      startOfflineTurn();
       return;
     }
-    if (playable.length === 0) { drawUntilPlayableFor(bot, true); return; }
-    playable.sort((a, b) => scoreBotCard(b, bot) - scoreBotCard(a, bot));
-    if (bot.hand.length === 2) { bot.unoSaid = true; toast(`⚡ ${bot.name}: UNO!`); }
-    executePlay(bot, playable[0], pickBestColor(bot), pickSwapTarget(bot));
-  }
-
-  function drawUntilPlayableFor(player, autoPlayFound = false) {
-    const top = discard[discard.length - 1];
-    let drawn = 0, found = null;
-    while (!found && drawn < 14 && !player.eliminated) {
-      const c = drawOneFromDeck();
-      player.hand.push(c);
-      lastDrawnId = c.id;
-      drawn++;
-      if (checkMercy(player)) {
-        if (!checkWinner()) { currentIdx = nextActiveIndex(currentIdx, 1); startTurn(); }
-        return;
-      }
-      if (isPlayable(c, top)) found = c;
-    }
-    SFX.draw();
-    const dMsg = `${player.name} ${drawn}টি কার্ড টেনেছে`;
-    toast(dMsg);
-    broadcastState(dMsg);
-    if (found && autoPlayFound && !player.isHuman) {
-      executePlay(player, found, pickBestColor(player), pickSwapTarget(player));
-    } else if (found && player.isHuman && !player.isRemote) {
+    if (res.found && autoPlayFound && !player.isHuman) {
+      applyOfflinePlay(player, res.found, engine.pickBestColor(player), engine.pickSwapTarget(state, player));
+    } else if (res.found && player.isHuman) {
       waitingForHuman = true;
       setTicker('ম্যাচিং কার্ড পেয়েছেন! এখন সেটি খেলুন।');
       render();
-    } else if (found && player.isRemote) {
-      render(); broadcastState();
     } else {
-      currentIdx = nextActiveIndex(currentIdx, 1);
-      startTurn();
+      state.currentIdx = engine.nextActiveIndex(state, state.currentIdx, 1);
+      startOfflineTurn();
     }
   }
 
-  function scoreBotCard(card, bot) {
-    if (card.value === '+10') return 95;
-    if (card.value === '+6') return 85;
-    if (card.value === 'discard_all') return 80;
-    if (card.value === 'skip_all') return 75;
-    if (card.value === 'rev+4') return 72;
-    if (card.value === '+4') return 68;
-    if (card.value === 'roulette') return 66;
-    if (card.value === '+2') return 60;
-    if (card.value === '7' && bot.hand.length >= 6) return 65;
-    if (card.value === 'skip' || card.value === 'reverse') return 50;
-    return 10 + (Number(card.value) || 0);
-  }
-  function pickBestColor(player) {
-    const counts = { red: 0, blue: 0, green: 0, yellow: 0 };
-    for (const c of player.hand) if (counts[c.color] !== undefined) counts[c.color]++;
-    return COLORS.reduce((best, col) => counts[col] > counts[best] ? col : best, 'red');
-  }
-  function pickSwapTarget(player) {
-    const others = activePlayers().filter(p => p.id !== player.id);
-    if (!others.length) return null;
-    others.sort((a, b) => a.hand.length - b.hand.length);
-    return others[0];
-  }
-  function takeStackedPenalty(player) {
-    const amt = pendingDraw; pendingDraw = 0; minStackVal = 0;
-    for (let i = 0; i < amt; i++) player.hand.push(drawOneFromDeck());
-    SFX.boom(); screenShake(true);
-    const msg = `💥 ${player.name} +${amt} কার্ড খেয়েছে!`;
-    toast(msg, true); setTicker(msg);
-    checkMercy(player);
-    if (checkWinner()) return;
-    currentIdx = nextActiveIndex(currentIdx, 1);
-    startTurn();
-  }
-
-  function executePlay(player, card, chosenColor = null, swapTarget = null) {
-    if (gameOver) return;
-    const idx = player.hand.findIndex(c => c.id === card.id);
-    if (idx === -1) return;
-    player.hand.splice(idx, 1);
-    card.rot = Math.floor(Math.random() * 34) - 17;
-    card.ox = Math.floor(Math.random() * 14) - 7;
-    card.oy = Math.floor(Math.random() * 14) - 7;
-    discard.push(card);
-
-    if (player.isHuman && player.hand.length === 1) {
-      if (!player.unoSaid) {
-        toast(`⚠️ ${player.name} UNO চাপেননি! +2 পেনাল্টি!`, true);
-        player.hand.push(drawOneFromDeck(), drawOneFromDeck());
-        SFX.boom();
+  function runOfflineBotTurn(bot) {
+    if (state.gameOver || bot.eliminated) return;
+    const top = state.discard[state.discard.length - 1];
+    const playable = bot.hand.filter(c => engine.isPlayable(state, c, top));
+    if (state.pendingDraw > 0) {
+      if (playable.length > 0) {
+        playable.sort((a, b) => engine.drawValue(b) - engine.drawValue(a));
+        applyOfflinePlay(bot, playable[0], engine.pickBestColor(bot), engine.pickSwapTarget(state, bot));
       } else {
-        SFX.uno(); toast(`🔥 ${player.name}: UNO!`);
+        applyOfflineTakePenalty(bot);
       }
-      player.unoSaid = false;
-    } else if (player.hand.length > 1) {
-      player.unoSaid = false;
+      return;
     }
+    if (playable.length === 0) { applyOfflineDrawUntilPlayable(bot, true); return; }
+    playable.sort((a, b) => engine.scoreBotCard(b, bot) - engine.scoreBotCard(a, bot));
+    if (bot.hand.length === 2) { bot.unoSaid = true; toast(`⚡ ${bot.name}: UNO!`); }
+    applyOfflinePlay(bot, playable[0], engine.pickBestColor(bot), engine.pickSwapTarget(state, bot));
+  }
 
-    currentColor = card.color === 'wild' ? (chosenColor || pickBestColor(player)) : card.color;
-    let stepAdvance = 1, skipTurnForRoulette = false, liveToast = '', liveDanger = false;
-    const dv = drawValue(card);
-    if (dv > 0) {
-      pendingDraw += dv; minStackVal = Math.max(minStackVal, dv);
-      if (card.value === 'rev+4') direction *= -1;
-      SFX.stack(); if (dv >= 6) screenShake(true);
-      liveToast = `🔥 ${player.name}: ${card.value.toUpperCase()}! স্ট্যাক এখন +${pendingDraw}`;
-      liveDanger = dv >= 6;
-      setTicker(liveToast);
-    } else if (card.value === 'skip') {
-      SFX.skip(); stepAdvance = 2;
-      liveToast = `🚫 ${player.name} পরের জনকে স্কিপ করেছে!`; setTicker(liveToast);
-    } else if (card.value === 'reverse') {
-      SFX.reverse(); direction *= -1;
-      if (activePlayers().length === 2) stepAdvance = 2;
-      liveToast = `⇄ ${player.name} খেলার দিক উল্টে দিয়েছে!`; setTicker(liveToast);
-    } else if (card.value === 'skip_all') {
-      SFX.skip(); stepAdvance = 0;
-      liveToast = `⏭️ ${player.name}: Skip Everyone! আবার ওর পালা!`; setTicker(liveToast);
-    } else if (card.value === 'discard_all') {
-      const sameColor = player.hand.filter(c => c.color === card.color);
-      if (sameColor.length > 0) {
-        player.hand = player.hand.filter(c => c.color !== card.color);
-        sameColor.forEach(sc => { sc.rot = Math.floor(Math.random() * 34) - 17; discard.push(sc); });
-      }
-      SFX.play();
-      spawnBurst(window.innerWidth / 2, window.innerHeight / 2, [COLOR_HEX[card.color], '#fde047'], 24);
-      liveToast = `🗑️ ${player.name} সব ${COLOR_BN[card.color]} কার্ড ফেলেছে! (${sameColor.length + 1}টি)`;
-      setTicker(liveToast);
-    } else if (card.value === '7') {
-      const target = swapTarget || pickSwapTarget(player);
-      if (target && !target.eliminated) {
-        const tmp = player.hand; player.hand = target.hand; target.hand = tmp;
-        SFX.swap();
-        liveToast = `🔄 ${player.name} আর ${target.name} হাত বদল করেছে!`; setTicker(liveToast);
-      }
-    } else if (card.value === '0') {
-      const alive = activePlayers();
-      if (alive.length > 1) {
-        const saved = alive.map(p => p.hand);
-        if (direction === 1) for (let i = 0; i < alive.length; i++) alive[(i + 1) % alive.length].hand = saved[i];
-        else for (let i = 0; i < alive.length; i++) alive[(i - 1 + alive.length) % alive.length].hand = saved[i];
-        SFX.swap();
-        liveToast = '🔁 ০ কার্ড! সবার হাত পরের জনের কাছে চলে গেছে!'; setTicker(liveToast);
-      }
-    } else if (card.value === 'roulette') {
-      const victim = players[nextActiveIndex(currentIdx, 1)];
-      let drawnCount = 0, hit = false;
-      while (!hit && drawnCount < 25 && !victim.eliminated) {
-        const c = drawOneFromDeck(); victim.hand.push(c); drawnCount++;
-        if (c.color === currentColor) hit = true;
-        if (checkMercy(victim)) break;
-      }
-      SFX.boom(); screenShake(true);
-      liveToast = `🎡 কালার রুলেট (${COLOR_BN[currentColor]})! ${victim.name} ${drawnCount}টি কার্ড টেনেছে!`;
-      liveDanger = true; setTicker(liveToast);
-      skipTurnForRoulette = true;
-    } else {
-      SFX.play();
-      setTicker(`${player.name} ${COLOR_BN[card.color]} ${card.value} খেলেছে।`);
+  function cancelSelectionModal() {
+    els.colorModal.classList.remove('open');
+    els.swapModal.classList.remove('open');
+    pendingWildCard = null;
+    if (!state.gameOver && state.currentIdx === getViewingPlayerIndex()) {
+      waitingForHuman = true;
     }
-
-    if (liveToast) { toast(liveToast, liveDanger); broadcastState(liveToast, liveDanger); }
-    else broadcastState();
-
-    if (player.hand.length === 0 && !player.eliminated) { checkWinner(); return; }
-    if (checkWinner()) return;
-    currentIdx = nextActiveIndex(currentIdx, skipTurnForRoulette ? 2 : stepAdvance);
-    startTurn();
   }
 
   function handleHumanCardClick(card) {
-    if (!waitingForHuman || busy || gameOver) return;
+    if (!waitingForHuman || busy || state.gameOver) return;
     const viewIdx = getViewingPlayerIndex();
-    const human = players[viewIdx];
-    const top = discard[discard.length - 1];
-    if (!human || currentIdx !== viewIdx || !isPlayable(card, top)) {
+    const human = state.players[viewIdx];
+    const top = state.discard[state.discard.length - 1];
+    if (!human || state.currentIdx !== viewIdx || !engine.isPlayable(state, card, top)) {
       toast('এই কার্ডটি এখন খেলা যাবে না!'); return;
     }
     waitingForHuman = false;
@@ -2392,14 +2332,24 @@
       return;
     }
     if (card.value === '7') {
-      const targets = activePlayers().filter(p => p.id !== human.id);
-      if (!targets.length) { submitHumanPlay(card, null, null); return; }
+      const targets = engine.activePlayers(state).filter(p => p.id !== human.id);
+      if (!targets.length || human.hand.length === 1) {
+        submitHumanPlay(card, null, null);
+        return;
+      }
       els.swapList.innerHTML = '';
       targets.forEach(t => {
         const b = document.createElement('button');
         b.className = 'swap-btn';
-        b.innerHTML = `<span>${t.avatar} ${t.name}</span><span>${t.hand.length} কার্ড</span>`;
-        b.addEventListener('click', () => { els.swapModal.classList.remove('open'); submitHumanPlay(card, null, t); });
+        const left = document.createElement('span');
+        left.textContent = `${t.avatar} ${t.name}`;
+        const right = document.createElement('span');
+        right.textContent = `${t.hand.length} কার্ড`;
+        b.append(left, right);
+        b.addEventListener('click', () => {
+          els.swapModal.classList.remove('open');
+          submitHumanPlay(card, null, t);
+        });
         els.swapList.appendChild(b);
       });
       els.swapModal.classList.add('open');
@@ -2410,69 +2360,72 @@
 
   function submitHumanPlay(card, color, swapTarget) {
     if (isOnlineMode() && socket) {
-      socket.emit('player_action', { kind: 'play', cardId: card.id, color, swapTargetId: swapTarget ? swapTarget.id : undefined });
+      socket.emit('player_action', {
+        kind: 'play',
+        cardId: card.id,
+        color,
+        swapTargetId: swapTarget ? swapTarget.id : undefined
+      });
       return;
     }
-    executePlay(players[getViewingPlayerIndex()], card, color, swapTarget);
+    applyOfflinePlay(state.players[getViewingPlayerIndex()], card, color, swapTarget);
   }
 
   function handleHumanDraw() {
-    if (!waitingForHuman || busy || gameOver) return;
+    if (!waitingForHuman || busy || state.gameOver) return;
     const viewIdx = getViewingPlayerIndex();
-    const human = players[viewIdx];
-    const top = discard[discard.length - 1];
-    if (!human || currentIdx !== viewIdx) return;
-    if (pendingDraw === 0 && human.hand.some(c => isPlayable(c, top))) {
+    const human = state.players[viewIdx];
+    const top = state.discard[state.discard.length - 1];
+    if (!human || state.currentIdx !== viewIdx) return;
+    if (state.pendingDraw === 0 && human.hand.some(c => engine.isPlayable(state, c, top))) {
       toast('আপনার হাতে খেলার মতো কার্ড আছে!'); return;
     }
     waitingForHuman = false;
     if (isOnlineMode() && socket) {
       socket.emit('player_action', { kind: 'draw' }); return;
     }
-    if (pendingDraw > 0) takeStackedPenalty(human); else drawUntilPlayableFor(human, false);
+    if (state.pendingDraw > 0) applyOfflineTakePenalty(human);
+    else applyOfflineDrawUntilPlayable(human, false);
   }
 
   function render() {
-    if (!players.length) return;
+    if (!state.players.length) return;
     const viewIdx = getViewingPlayerIndex();
-    const n = players.length;
+    const n = state.players.length;
 
-    // Position opponents around table (clockwise from viewer)
     els.seatLeft.innerHTML = '';
     els.seatTop.innerHTML = '';
     els.seatRight.innerHTML = '';
 
     if (n === 2) {
-      els.seatTop.appendChild(renderOpponentSeat(players[(viewIdx + 1) % 2], 'top'));
+      els.seatTop.appendChild(renderOpponentSeat(state.players[(viewIdx + 1) % 2], 'top'));
     } else if (n === 3) {
-      els.seatLeft.appendChild(renderOpponentSeat(players[(viewIdx + 1) % 3], 'left'));
-      els.seatRight.appendChild(renderOpponentSeat(players[(viewIdx + 2) % 3], 'right'));
+      els.seatLeft.appendChild(renderOpponentSeat(state.players[(viewIdx + 1) % 3], 'left'));
+      els.seatRight.appendChild(renderOpponentSeat(state.players[(viewIdx + 2) % 3], 'right'));
     } else {
-      els.seatLeft.appendChild(renderOpponentSeat(players[(viewIdx + 1) % 4], 'left'));
-      els.seatTop.appendChild(renderOpponentSeat(players[(viewIdx + 2) % 4], 'top'));
-      els.seatRight.appendChild(renderOpponentSeat(players[(viewIdx + 3) % 4], 'right'));
+      els.seatLeft.appendChild(renderOpponentSeat(state.players[(viewIdx + 1) % 4], 'left'));
+      els.seatTop.appendChild(renderOpponentSeat(state.players[(viewIdx + 2) % 4], 'top'));
+      els.seatRight.appendChild(renderOpponentSeat(state.players[(viewIdx + 3) % 4], 'right'));
     }
 
-    // Active color glowing halo ring
-    const hex = COLOR_HEX[currentColor] || '#ef4444';
+    const hex = COLOR_HEX[state.currentColor] || '#ef4444';
     document.documentElement.style.setProperty('--active-glow', hex);
     els.activeColorDot.style.background = hex;
-    els.activeColorText.textContent = `রঙ: ${COLOR_BN[currentColor] || currentColor}`;
-    els.deckCountTag.textContent = `${deck.length} কার্ড`;
+    els.activeColorText.textContent = `রঙ: ${COLOR_BN[state.currentColor] || state.currentColor}`;
+    els.deckCountTag.textContent = `${state.deck.length} কার্ড`;
 
-    els.dirArc.classList.toggle('ccw', direction === -1);
-    els.dirArrowPill.textContent = direction === 1 ? '↻ ঘড়ির দিকে' : '↺ বিপরীত দিকে';
+    els.dirArc.classList.toggle('ccw', state.direction === -1);
+    els.dirArrowPill.textContent = state.direction === 1 ? '↻ ঘড়ির দিকে' : '↺ বিপরীত দিকে';
 
-    if (pendingDraw > 0) {
+    if (state.pendingDraw > 0) {
       els.stackBanner.style.display = 'inline-flex';
-      els.stackBanner.textContent = `🔥 স্ট্যাক: +${pendingDraw}`;
+      els.stackBanner.textContent = `🔥 স্ট্যাক: +${state.pendingDraw}`;
     } else {
       els.stackBanner.style.display = 'none';
     }
 
-    // Messy Stacked Discard Pile (last 5 cards)
     els.discardStack.innerHTML = '';
-    const recent = discard.slice(-5);
+    const recent = state.discard.slice(-5);
     recent.forEach((c, idx) => {
       const el = renderCardEl(c, 'stacked-card');
       const isTop = idx === recent.length - 1;
@@ -2484,9 +2437,8 @@
       els.discardStack.appendChild(el);
     });
 
-    // Viewer Bottom Dock
-    const viewer = players[viewIdx];
-    const isMyTurn = currentIdx === viewIdx && waitingForHuman && !gameOver;
+    const viewer = state.players[viewIdx];
+    const isMyTurn = state.currentIdx === viewIdx && waitingForHuman && !state.gameOver;
     const hCount = viewer.hand.length;
     const hPct = Math.min(100, Math.round((hCount / MERCY_LIMIT) * 100));
     const hLvl = hCount >= 20 ? 'danger' : hCount >= 14 ? 'warn' : '';
@@ -2495,18 +2447,18 @@
     els.playerAvatarIcon.textContent = viewer.avatar;
     els.playerNameTag.textContent = viewer.name;
     els.playerCountChip.className = `count-chip ${hCount === 1 ? 'uno' : hLvl}`;
-    els.playerCountChip.textContent = hCount === 1 ? 'UNO!' : hCount;
+    els.playerCountChip.textContent = hCount === 1 ? 'UNO!' : String(hCount);
     els.playerMercyFill.className = `mini-mercy-fill ${hLvl}`;
     els.playerMercyFill.style.width = `${hPct}%`;
 
-    const top = discard[discard.length - 1];
-    const canPlayAny = top ? viewer.hand.some(c => isPlayable(c, top)) : false;
-    els.deckBtn.disabled = !isMyTurn || (pendingDraw === 0 && canPlayAny);
-    els.deckBtn.classList.toggle('pulse-hint', isMyTurn && !canPlayAny && pendingDraw === 0);
+    const top = state.discard[state.discard.length - 1];
+    const canPlayAny = top ? viewer.hand.some(c => engine.isPlayable(state, c, top)) : false;
+    els.deckBtn.disabled = !isMyTurn || (state.pendingDraw === 0 && canPlayAny);
+    els.deckBtn.classList.toggle('pulse-hint', isMyTurn && !canPlayAny && state.pendingDraw === 0);
 
-    if (isMyTurn && pendingDraw > 0) {
+    if (isMyTurn && state.pendingDraw > 0) {
       els.takeStackBtn.style.display = 'inline-flex';
-      els.takeStackBtn.textContent = `💥 +${pendingDraw} নিন`;
+      els.takeStackBtn.textContent = `💥 +${state.pendingDraw} নিন`;
       els.drawActionBtn.style.display = 'none';
     } else if (isMyTurn && !canPlayAny) {
       els.takeStackBtn.style.display = 'none';
@@ -2517,17 +2469,12 @@
     }
 
     els.unoBtn.classList.toggle('glow', hCount === 2 && isMyTurn && !viewer.unoSaid);
-    els.unoBtn.disabled = viewer.eliminated || gameOver;
+    els.unoBtn.disabled = viewer.eliminated || state.gameOver;
 
-    const colorOrder = { red: 0, blue: 1, green: 2, yellow: 3, wild: 4 };
-    const sortedHand = [...viewer.hand].sort((a, b) => {
-      if (colorOrder[a.color] !== colorOrder[b.color]) return colorOrder[a.color] - colorOrder[b.color];
-      return a.value.localeCompare(b.value);
-    });
-
+    const sortedHand = [...viewer.hand].sort(engine.compareCards);
     els.playerHand.innerHTML = '';
     for (const c of sortedHand) {
-      const ok = isMyTurn && isPlayable(c, top);
+      const ok = isMyTurn && engine.isPlayable(state, c, top);
       const btn = document.createElement('button');
       btn.className = `hand-card-btn ${ok ? 'playable' : 'unplayable'} ${c.id === lastDrawnId ? 'newly-drawn' : ''}`;
       btn.appendChild(renderCardEl(c));
@@ -2536,25 +2483,38 @@
     }
   }
 
-  // Lobby UI
+  // XSS-safe Lobby UI
   function renderSeatConfigs() {
     els.seatsList.innerHTML = '';
     for (let i = 0; i < passCount; i++) {
       const sc = seatConfigs[i];
       const row = document.createElement('div');
       row.className = 'seat-row';
-      row.innerHTML = `
-        <span class="seat-avatar">${sc.avatar}</span>
-        <input class="seat-input" value="${sc.name}" maxlength="14">
-        <button class="seat-type-btn ${sc.isHuman ? '' : 'bot'}">${sc.isHuman ? '👤 বন্ধু' : '🤖 বট'}</button>
-      `;
-      row.querySelector('.seat-input').addEventListener('input', (e) => { seatConfigs[i].name = e.target.value; });
-      row.querySelector('.seat-type-btn').addEventListener('click', () => {
+
+      const av = document.createElement('span');
+      av.className = 'seat-avatar';
+      av.textContent = sc.avatar;
+
+      const inp = document.createElement('input');
+      inp.className = 'seat-input';
+      inp.maxLength = 14;
+      inp.value = sc.name;
+      inp.addEventListener('input', (e) => { seatConfigs[i].name = e.target.value; });
+
+      const typeBtn = document.createElement('button');
+      typeBtn.className = `seat-type-btn ${sc.isHuman ? '' : 'bot'}`;
+      typeBtn.textContent = sc.isHuman ? '👤 বন্ধু' : '🤖 বট';
+      typeBtn.addEventListener('click', () => {
         const humanCount = seatConfigs.slice(0, passCount).filter(x => x.isHuman).length;
-        if (seatConfigs[i].isHuman && humanCount <= 1) { toast('কমপক্ষে ১ জন মানুষ প্লেয়ার থাকতে হবে!'); return; }
+        if (seatConfigs[i].isHuman && humanCount <= 1) {
+          toast('কমপক্ষে ১ জন মানুষ প্লেয়ার থাকতে হবে!');
+          return;
+        }
         seatConfigs[i].isHuman = !seatConfigs[i].isHuman;
         renderSeatConfigs();
       });
+
+      row.append(av, inp, typeBtn);
       els.seatsList.appendChild(row);
     }
   }
@@ -2565,30 +2525,64 @@
     els.roomMembers.innerHTML = '';
     roomMembers.forEach((m, i) => {
       const div = document.createElement('div');
-      div.className = 'room-member';
-      const role = i === 0 ? '👑 হোস্ট' : (m.isBot ? '🤖 বট' : '✅ যুক্ত');
+      div.className = `room-member ${m.disconnected ? 'offline' : ''}`;
+      const isHostMember = !m.isBot && m.socketId === hostSocketId;
+      const role = m.disconnected
+        ? '⚠️ অফলাইন'
+        : isHostMember
+          ? '👑 হোস্ট'
+          : (m.isBot ? '🤖 বট' : '✅ যুক্ত');
       const av = m.isBot ? '🤖' : AVATARS[i % AVATARS.length];
-      div.innerHTML = `<span>${av} ${m.name}</span><span>${role}</span>`;
+      const left = document.createElement('span');
+      left.textContent = `${av} ${m.name}`;
+      const right = document.createElement('span');
+      right.textContent = role;
+      div.append(left, right);
       els.roomMembers.appendChild(div);
     });
     els.startRoomBtn.style.display = gameMode === 'room-host' ? 'block' : 'none';
     const addBotBtn = document.getElementById('add-bot-room-btn');
-    if (addBotBtn) addBotBtn.style.display = (gameMode === 'room-host' && roomMembers.length < 4) ? 'inline-flex' : 'none';
+    if (addBotBtn) {
+      addBotBtn.style.display = (gameMode === 'room-host' && roomMembers.length < 4) ? 'inline-flex' : 'none';
+    }
   }
 
   function leaveRoom() {
-    destroyPeer(); roomCode = ''; roomMembers = []; setRoomError('');
-    els.roomStatusBox.style.display = 'none'; els.roomPill.style.display = 'none';
-    if (gameMode === 'room-host' || gameMode === 'room-client') gameMode = 'pass';
+    leaveServerRoom();
+    roomCode = '';
+    hostSocketId = '';
+    roomMembers = [];
+    turnDeadline = null;
+    setRoomError('');
+    els.roomStatusBox.style.display = 'none';
+    els.roomPill.style.display = 'none';
+    if (isOnlineMode()) gameMode = 'solo';
+    updateSpeedButtonUI();
+    updateTurnTimerUI();
   }
 
-  function fallbackCopy(text) {
+  function copyText(text, okMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => toast(okMsg))
+        .catch(() => fallbackCopy(text, okMsg));
+    } else {
+      fallbackCopy(text, okMsg);
+    }
+  }
+
+  function fallbackCopy(text, okMsg) {
     try {
       const ta = document.createElement('textarea');
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      document.execCommand('copy'); ta.remove();
-      toast('📋 কোড কপি হয়েছে: ' + text);
-    } catch (_) { toast('কোড: ' + text); }
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      toast(okMsg);
+    } catch (_) {
+      toast(text);
+    }
   }
 
   // Event Listeners
@@ -2614,15 +2608,18 @@
     });
   });
 
-  document.getElementById('start-pass-btn').addEventListener('click', () => { ensureAudio(); gameMode = 'pass'; startNewGame(); });
-  document.getElementById('start-solo-btn').addEventListener('click', () => { ensureAudio(); gameMode = 'solo'; startNewGame(); });
-  document.getElementById('host-room-btn').addEventListener('click', () => { ensureAudio(); setupPeerHost(); });
-  document.getElementById('join-room-btn').addEventListener('click', () => { ensureAudio(); setupPeerClient(); });
+  document.getElementById('start-pass-btn').addEventListener('click', () => { ensureAudio(); if (isOnlineMode()) leaveRoom(); gameMode = 'pass'; startNewGame(); });
+  document.getElementById('start-solo-btn').addEventListener('click', () => { ensureAudio(); if (isOnlineMode()) leaveRoom(); gameMode = 'solo'; startNewGame(); });
+  document.getElementById('host-room-btn').addEventListener('click', () => { ensureAudio(); hostServerRoom(); });
+  document.getElementById('join-room-btn').addEventListener('click', () => { ensureAudio(); joinServerRoom(); });
   document.getElementById('copy-code-btn').addEventListener('click', () => {
     if (!roomCode) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(roomCode).then(() => toast('📋 কোড কপি হয়েছে: ' + roomCode)).catch(() => fallbackCopy(roomCode));
-    } else fallbackCopy(roomCode);
+    copyText(roomCode, `📋 কোড কপি হয়েছে: ${roomCode}`);
+  });
+  document.getElementById('copy-link-btn').addEventListener('click', () => {
+    if (!roomCode) return;
+    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomCode)}`;
+    copyText(url, '🔗 ইনভাইট লিংক কপি হয়েছে!');
   });
   document.getElementById('add-bot-room-btn').addEventListener('click', () => {
     if (gameMode === 'room-host' && socket) socket.emit('add_bot');
@@ -2637,28 +2634,50 @@
 
   els.unoBtn.addEventListener('click', () => {
     ensureAudio();
-    const h = players[getViewingPlayerIndex()];
+    const h = state.players[getViewingPlayerIndex()];
     if (!h || h.eliminated) return;
     if (isOnlineMode() && socket) { socket.emit('player_action', { kind: 'uno' }); return; }
-    if (h.hand.length <= 2) { h.unoSaid = true; SFX.uno(); toast(`🔥 ${h.name}: UNO!`); }
-    else toast('হাতে ২টি বা তার কম কার্ড থাকলে UNO চাপুন!');
+    if (h.hand.length <= 2) {
+      h.unoSaid = true;
+      SFX.uno();
+      toast(`🔥 ${h.name}: UNO!`);
+      render();
+    } else {
+      toast('হাতে ২টি বা তার কম কার্ড থাকলে UNO চাপুন!');
+    }
   });
 
   document.querySelectorAll('.color-choice').forEach(btn => {
     btn.addEventListener('click', () => {
       const col = btn.dataset.color;
       els.colorModal.classList.remove('open');
-      if (pendingWildCard) { const c = pendingWildCard; pendingWildCard = null; submitHumanPlay(c, col, null); }
+      if (pendingWildCard) {
+        const c = pendingWildCard;
+        pendingWildCard = null;
+        submitHumanPlay(c, col, null);
+      }
     });
   });
 
+  document.getElementById('cancel-color-btn').addEventListener('click', cancelSelectionModal);
+  document.getElementById('cancel-swap-btn').addEventListener('click', cancelSelectionModal);
+  els.colorModal.addEventListener('click', (e) => { if (e.target === els.colorModal) cancelSelectionModal(); });
+  els.swapModal.addEventListener('click', (e) => { if (e.target === els.swapModal) cancelSelectionModal(); });
+
   document.getElementById('lobby-btn').addEventListener('click', () => {
-    els.menuPopover.classList.remove('open'); els.passCurtain.classList.remove('open'); els.lobbyModal.classList.add('open');
+    els.menuPopover.classList.remove('open');
+    els.passCurtain.classList.remove('open');
+    els.lobbyModal.classList.add('open');
   });
   els.speedBtn.addEventListener('click', () => {
+    if (gameMode === 'room-client') { toast('অনলাইন রুমে শুধু হোস্ট বট স্পিড বদলাতে পারবেন।'); return; }
     botSpeedFast = !botSpeedFast;
-    els.speedBtn.textContent = botSpeedFast ? '🚀 বট স্পিড: ফাস্ট' : '⚡ বট স্পিড: নরমাল';
-    toast(botSpeedFast ? 'বটের স্পিড: ফাস্ট' : 'বটের স্পিড: নরমাল');
+    updateSpeedButtonUI();
+    if (gameMode === 'room-host' && socket) {
+      socket.emit('set_bot_speed', { fast: botSpeedFast });
+    } else {
+      toast(botSpeedFast ? 'বটের স্পিড: ফাস্ট' : 'বটের স্পিড: নরমাল');
+    }
   });
   document.getElementById('rules-btn').addEventListener('click', () => { els.menuPopover.classList.remove('open'); els.rulesModal.classList.add('open'); });
   document.getElementById('close-rules-btn').addEventListener('click', () => els.rulesModal.classList.remove('open'));
@@ -2669,12 +2688,26 @@
   });
   document.getElementById('restart-btn').addEventListener('click', () => {
     els.menuPopover.classList.remove('open');
-    if (!players.length) els.lobbyModal.classList.add('open'); else startNewGame();
+    if (!state.players.length) els.lobbyModal.classList.add('open'); else startNewGame();
   });
   document.getElementById('play-again-btn').addEventListener('click', startNewGame);
-  document.getElementById('gameover-lobby-btn').addEventListener('click', () => { els.gameoverModal.classList.remove('open'); els.lobbyModal.classList.add('open'); });
+  document.getElementById('gameover-lobby-btn').addEventListener('click', () => {
+    els.gameoverModal.classList.remove('open');
+    els.lobbyModal.classList.add('open');
+  });
 
-  window.addEventListener('load', () => { renderSeatConfigs(); });
+  window.addEventListener('load', () => {
+    renderSeatConfigs();
+    updateSpeedButtonUI();
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = (params.get('room') || '').trim();
+    if (/^\d{4}$/.test(inviteCode)) {
+      els.joinCodeInput.value = inviteCode;
+      toast(`রুম কোড ${inviteCode} বসানো হয়েছে — নাম লিখে জয়েন করুন!`);
+    } else if (loadSession() && typeof io !== 'undefined') {
+      ensureSocket();
+    }
+  });
 })();
 </script>
 </body>

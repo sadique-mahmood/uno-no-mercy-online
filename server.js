@@ -1,26 +1,36 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const engine = require('./public/game-engine');
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_ROOMS = 500;
+const MAX_NAME_LEN = 14;
+const LOBBY_DISCONNECT_GRACE_MS = 15000;
+const TURN_BOT_GRACE_MS = 10000;
+const EMPTY_ROOM_CLEANUP_MS = 60000;
+const TURN_TIMEOUT_MS = 45000;
+const BOT_DELAY_NORMAL_MS = 850;
+const BOT_DELAY_FAST_MS = 450;
+
+const allowedOrigins = process.env.ALLOWED_ORIGIN
+  ? process.env.ALLOWED_ORIGIN.split(',').map(s => s.trim()).filter(Boolean)
+  : null;
 
 const app = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST'] },
+  ...(allowedOrigins ? { cors: { origin: allowedOrigins, methods: ['GET', 'POST'] } } : {}),
   pingTimeout: 25000,
   pingInterval: 10000
 });
 
-const PORT = process.env.PORT || 3000;
-const COLORS = ['red', 'blue', 'green', 'yellow'];
-const COLOR_BN = { red: 'লাল', blue: 'নীল', green: 'সবুজ', yellow: 'হলুদ', wild: 'ওয়াইল্ড' };
-const AVATARS = ['😎', '🦊', '🐯', '🐼'];
-const BOT_NAMES = ['রাফি (বট)', 'তানহা (বট)', 'সাকিব (বট)', 'নিহা (বট)'];
-const MERCY_LIMIT = 25;
-
-// Serve static frontend
+// Serve static frontend (index.html, game-engine.js)
 app.use(express.static(path.join(__dirname, 'public')));
 
 function logEvent(tag, msg) {
@@ -28,137 +38,94 @@ function logEvent(tag, msg) {
   console.log(`[${ts}] [${tag}] ${msg}`);
 }
 
+// Health check: aggregate metrics only — never leak active room codes!
 app.get('/health', (_req, res) => {
-  const roomList = Array.from(rooms.values()).map(r => ({
-    code: r.code,
-    started: r.started,
-    humans: r.started
-      ? r.players.filter(p => p.isHuman && !p.disconnected).length
-      : r.members.filter(m => !m.isBot).length,
-    totalSeats: r.started ? r.players.length : r.members.length
-  }));
   res.json({
     ok: true,
     onlinePlayers: io.engine.clientsCount,
     activeRooms: rooms.size,
-    rooms: roomList,
     uptimeSec: Math.round(process.uptime())
   });
-});
-
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // In-memory rooms store
 const rooms = new Map();
 
+function sanitizeName(raw, fallback) {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return fallback;
+  const cleaned = String(raw)
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, MAX_NAME_LEN);
+  return cleaned || fallback;
+}
+
+function generateToken() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
 function generateRoomCode() {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     const code = String(Math.floor(1000 + Math.random() * 9000));
     if (!rooms.has(code)) return code;
   }
-  return String(Date.now()).slice(-4);
-}
-
-function makeCard(room, color, value) {
-  return {
-    id: room.cardUid++,
-    color,
-    value,
-    rot: Math.floor(Math.random() * 34) - 17,
-    ox: Math.floor(Math.random() * 14) - 7,
-    oy: Math.floor(Math.random() * 14) - 7
-  };
-}
-
-function shuffle(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+  const start = Math.floor(Math.random() * 9000);
+  for (let offset = 0; offset < 9000; offset++) {
+    const code = String(1000 + ((start + offset) % 9000));
+    if (!rooms.has(code)) return code;
   }
-  return arr;
+  return null;
 }
 
-function buildDeck(room) {
-  const d = [];
-  for (const c of COLORS) {
-    d.push(makeCard(room, c, '0'));
-    for (let n = 1; n <= 9; n++) {
-      d.push(makeCard(room, c, String(n)));
-      d.push(makeCard(room, c, String(n)));
-    }
-    for (const act of ['skip', 'reverse', 'skip_all', 'discard_all', '+2', '+4']) {
-      d.push(makeCard(room, c, act));
-      d.push(makeCard(room, c, act));
+function clearRoomTimers(room) {
+  clearTimeout(room.botTimer);
+  clearTimeout(room.turnTimer);
+  clearTimeout(room.cleanupTimer);
+  room.botTimer = null;
+  room.turnTimer = null;
+  room.cleanupTimer = null;
+  for (const m of room.members) {
+    if (m.disconnectTimer) {
+      clearTimeout(m.disconnectTimer);
+      m.disconnectTimer = null;
     }
   }
-  for (let i = 0; i < 4; i++) {
-    d.push(makeCard(room, 'wild', 'rev+4'));
-    d.push(makeCard(room, 'wild', '+6'));
-    d.push(makeCard(room, 'wild', '+10'));
-    d.push(makeCard(room, 'wild', 'roulette'));
+}
+
+function deleteRoom(room) {
+  if (!room) return;
+  clearRoomTimers(room);
+  rooms.delete(room.code);
+  logEvent('ROOM_DEL', `room=${room.code}`);
+}
+
+function ensureRoomHost(room) {
+  if (!room.members.length) {
+    room.hostSocketId = null;
+    return;
   }
-  return shuffle(d);
-}
-
-function drawOne(room) {
-  if (room.deck.length === 0) {
-    if (room.discard.length <= 1) {
-      room.deck = shuffle(buildDeck(room).slice(0, 60));
-    } else {
-      const top = room.discard.pop();
-      room.deck = shuffle(room.discard);
-      room.discard = [top];
-    }
+  const currentHostValid = room.members.some(
+    m => !m.isBot && !m.disconnected && m.socketId === room.hostSocketId
+  );
+  if (!currentHostValid) {
+    const nextHuman = room.members.find(m => !m.isBot && !m.disconnected);
+    room.hostSocketId = nextHuman ? nextHuman.socketId : null;
   }
-  return room.deck.pop();
-}
-
-function drawValue(card) {
-  if (!card) return 0;
-  if (card.value === '+2') return 2;
-  if (card.value === '+4' || card.value === 'rev+4') return 4;
-  if (card.value === '+6') return 6;
-  if (card.value === '+10') return 10;
-  return 0;
-}
-
-function isPlayable(room, card, top) {
-  if (room.pendingDraw > 0) return drawValue(card) >= room.minStackVal;
-  if (card.color === 'wild') return true;
-  if (card.color === room.currentColor) return true;
-  if (top && card.value === top.value) return true;
-  return false;
-}
-
-function activePlayers(room) {
-  return room.players.filter(p => !p.eliminated);
-}
-
-function nextActiveIndex(room, fromIdx, steps = 1) {
-  let idx = fromIdx;
-  let moved = 0;
-  let guard = 0;
-  const len = room.players.length;
-  while (moved < steps && guard < 20) {
-    idx = (idx + room.direction + len) % len;
-    if (!room.players[idx].eliminated) moved++;
-    guard++;
-  }
-  return idx;
 }
 
 function emitLobby(room) {
   io.to(room.code).emit('lobby_update', {
     roomCode: room.code,
     hostSocketId: room.hostSocketId,
+    botSpeedFast: Boolean(room.botSpeedFast),
+    started: room.started,
     members: room.members.map((m, idx) => ({
-      socketId: m.socketId,
+      socketId: m.isBot ? null : m.socketId,
       name: m.name,
       isBot: m.isBot,
+      disconnected: Boolean(m.disconnected),
       seatIdx: idx,
-      avatar: m.isBot ? '🤖' : AVATARS[idx % AVATARS.length]
+      avatar: m.isBot ? '🤖' : engine.AVATARS[idx % engine.AVATARS.length]
     }))
   });
 }
@@ -175,15 +142,26 @@ function sanitizePlayersForSeat(room, targetSeatIdx) {
     // Anti-cheat: only reveal real cards to the owning player
     hand: idx === targetSeatIdx
       ? p.hand
-      : new Array(p.hand.length).fill({ id: -1, color: 'wild', value: '?' })
+      : Array.from({ length: p.hand.length }, () => ({ id: -1, color: 'wild', value: '?' }))
   }));
 }
 
-function emitGameState(room, toastMsg = null, isDanger = false, sfx = null) {
+function emitGameState(room, opts = {}) {
+  const {
+    toasts = [],
+    sfx = null,
+    burstColors = null,
+    lastDrawnId = null,
+    targetSeatIdx = null
+  } = opts;
+  const primaryToast = toasts.length ? toasts[toasts.length - 1] : null;
+
   room.players.forEach((p, seatIdx) => {
-    if (!p.isHuman || !p.socketId) return;
+    if (!p.isHuman || p.disconnected || !p.socketId) return;
+    if (targetSeatIdx !== null && seatIdx !== targetSeatIdx) return;
     io.to(p.socketId).emit('game_state', {
       seatIdx,
+      hostSocketId: room.hostSocketId,
       players: sanitizePlayersForSeat(room, seatIdx),
       deckCount: room.deck.length,
       recentDiscard: room.discard.slice(-5),
@@ -196,328 +174,225 @@ function emitGameState(room, toastMsg = null, isDanger = false, sfx = null) {
       ticker: room.ticker,
       winnerTitle: room.winnerTitle,
       winnerDesc: room.winnerDesc,
-      toast: toastMsg ? { text: toastMsg, isDanger } : null,
+      botSpeedFast: Boolean(room.botSpeedFast),
+      turnDeadline: room.turnDeadline || null,
+      lastDrawnId: seatIdx === room.currentIdx ? lastDrawnId : null,
+      burstColors,
+      toasts,
+      toast: primaryToast,
       sfx
     });
   });
 }
 
-function pickBestColor(player) {
-  const counts = { red: 0, blue: 0, green: 0, yellow: 0 };
-  for (const c of player.hand) {
-    if (counts[c.color] !== undefined) counts[c.color]++;
+function setHumanTurnTicker(room, player) {
+  const top = room.discard[room.discard.length - 1];
+  const canPlay = player.hand.some(c => engine.isPlayable(room, c, top));
+  if (room.pendingDraw > 0) {
+    room.ticker = canPlay
+      ? `🔥 +${room.pendingDraw} স্ট্যাক! ${player.name}, সমান/বড় ড্র কার্ড দিন বা +${room.pendingDraw} নিন।`
+      : `💥 ${player.name}-এর স্ট্যাক করার কার্ড নেই! +${room.pendingDraw} নিতে হবে।`;
+  } else if (!canPlay) {
+    room.ticker = `${player.name}, খেলার মতো কার্ড নেই — ডেক থেকে টানুন!`;
+  } else {
+    room.ticker = `${player.name}-এর পালা!`;
   }
-  return COLORS.reduce((best, col) => (counts[col] > counts[best] ? col : best), 'red');
 }
 
-function pickSwapTarget(room, player) {
-  const others = activePlayers(room).filter(p => p.id !== player.id);
-  if (!others.length) return null;
-  others.sort((a, b) => a.hand.length - b.hand.length);
-  return others[0];
-}
-
-function scoreBotCard(card, bot) {
-  if (card.value === '+10') return 95;
-  if (card.value === '+6') return 85;
-  if (card.value === 'discard_all') return 80;
-  if (card.value === 'skip_all') return 75;
-  if (card.value === 'rev+4') return 72;
-  if (card.value === '+4') return 68;
-  if (card.value === 'roulette') return 66;
-  if (card.value === '+2') return 60;
-  if (card.value === '7' && bot.hand.length >= 6) return 65;
-  if (card.value === 'skip' || card.value === 'reverse') return 50;
-  return 10 + (Number(card.value) || 0);
-}
-
-function checkMercy(room, player) {
-  if (!player.eliminated && player.hand.length >= MERCY_LIMIT) {
-    player.eliminated = true;
-    room.deck.push(...player.hand);
-    player.hand = [];
-    shuffle(room.deck);
-    const msg = `💀 ${player.name} ২৫+ কার্ডে নো মার্সি আউট!`;
-    room.ticker = msg;
-    emitGameState(room, msg, true, 'ko');
-    return true;
-  }
-  return false;
-}
-
-function checkWinner(room) {
-  const alive = activePlayers(room);
-  const emptyWinner = alive.find(p => p.hand.length === 0);
-  if (emptyWinner) {
-    finishGame(room, emptyWinner, `${emptyWinner.name} সব কার্ড শেষ করে চ্যাম্পিয়ন হয়েছেন!`);
-    return true;
-  }
-  if (alive.length === 1) {
-    finishGame(room, alive[0], `বাকি সবাই ২৫ কার্ডে আউট! ${alive[0].name} শেষ টিকে থাকা বিজয়ী!`);
-    return true;
-  }
-  return false;
-}
-
-function finishGame(room, winner, desc) {
+function finishGame(room, winnerInfo) {
   room.gameOver = true;
   room.started = false;
+  room.turnDeadline = null;
   clearTimeout(room.botTimer);
-  room.winnerTitle = `🏆 ${winner.name} জিতেছেন!`;
-  room.winnerDesc = desc;
-  room.ticker = desc;
-  logEvent('WIN', `room=${room.code} winner="${winner.name}"`);
-  emitGameState(room, `🏆 ${winner.name} চ্যাম্পিয়ন!`, false, 'win');
+  clearTimeout(room.turnTimer);
+  room.botTimer = null;
+  room.turnTimer = null;
+  room.winnerTitle = winnerInfo.title;
+  room.winnerDesc = winnerInfo.desc;
+  room.ticker = winnerInfo.desc;
+  logEvent('WIN', `room=${room.code} winner="${winnerInfo.winner.name}"`);
+  return {
+    title: winnerInfo.title,
+    desc: winnerInfo.desc
+  };
 }
 
-function startTurn(room) {
-  if (room.gameOver || checkWinner(room)) return;
+function scheduleBotMove(room, player, delayMs) {
   clearTimeout(room.botTimer);
+  room.turnDeadline = null;
+  room.botTimer = setTimeout(() => runBotTurn(room, player), delayMs);
+}
+
+function scheduleTurnTimeout(room, player) {
+  clearTimeout(room.turnTimer);
+  room.turnDeadline = Date.now() + TURN_TIMEOUT_MS;
+  room.turnTimer = setTimeout(() => {
+    if (room.gameOver || !room.started) return;
+    if (room.players[room.currentIdx]?.id !== player.id) return;
+    if (player.eliminated) return;
+    logEvent('TIMEOUT', `room=${room.code} player="${player.name}"`);
+    runBotTurn(room, player, true);
+  }, TURN_TIMEOUT_MS);
+}
+
+function advanceAndEmitTurn(room, eventOpts = {}) {
+  if (room.gameOver) {
+    emitGameState(room, eventOpts);
+    return;
+  }
+  const winnerInfo = engine.checkWinner(room);
+  if (winnerInfo) {
+    finishGame(room, winnerInfo);
+    const toasts = [...(eventOpts.toasts || []), { text: `🏆 ${winnerInfo.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
+    emitGameState(room, { ...eventOpts, toasts, sfx: 'win' });
+    return;
+  }
+
+  clearTimeout(room.botTimer);
+  clearTimeout(room.turnTimer);
+
   if (room.players[room.currentIdx].eliminated) {
-    room.currentIdx = nextActiveIndex(room, room.currentIdx, 1);
+    room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
   }
-  const p = room.players[room.currentIdx];
-  const top = room.discard[room.discard.length - 1];
+  const nextPlayer = room.players[room.currentIdx];
 
-  if (p.isHuman && !p.disconnected) {
-    const canPlay = p.hand.some(c => isPlayable(room, c, top));
-    if (room.pendingDraw > 0) {
-      room.ticker = canPlay
-        ? `🔥 +${room.pendingDraw} স্ট্যাক! ${p.name}, সমান/বড় ড্র কার্ড দিন বা +${room.pendingDraw} নিন।`
-        : `💥 ${p.name}-এর স্ট্যাক করার কার্ড নেই! +${room.pendingDraw} নিতে হবে।`;
-    } else if (!canPlay) {
-      room.ticker = `${p.name}, খেলার মতো কার্ড নেই — ডেক থেকে টানুন!`;
-    } else {
-      room.ticker = `${p.name}-এর পালা!`;
-    }
-    emitGameState(room);
+  if (nextPlayer.isHuman && !nextPlayer.disconnected) {
+    if (!eventOpts.keepTicker) setHumanTurnTicker(room, nextPlayer);
+    scheduleTurnTimeout(room, nextPlayer);
+    emitGameState(room, eventOpts);
   } else {
-    room.ticker = `${p.name} ভাবছে…`;
-    emitGameState(room);
-    room.botTimer = setTimeout(() => runBotTurn(room, p), 850);
-  }
-}
-
-function takeStackedPenalty(room, player) {
-  const amt = room.pendingDraw;
-  room.pendingDraw = 0;
-  room.minStackVal = 0;
-  for (let i = 0; i < amt; i++) player.hand.push(drawOne(room));
-  const msg = `💥 ${player.name} +${amt} কার্ড খেয়েছে!`;
-  room.ticker = msg;
-  emitGameState(room, msg, true, 'boom');
-  checkMercy(room, player);
-  if (checkWinner(room)) return;
-  room.currentIdx = nextActiveIndex(room, room.currentIdx, 1);
-  startTurn(room);
-}
-
-function drawUntilPlayable(room, player, autoPlayIfBot = true) {
-  const top = room.discard[room.discard.length - 1];
-  let drawn = 0;
-  let found = null;
-  while (!found && drawn < 14 && !player.eliminated) {
-    const c = drawOne(room);
-    player.hand.push(c);
-    drawn++;
-    if (checkMercy(room, player)) {
-      if (!checkWinner(room)) {
-        room.currentIdx = nextActiveIndex(room, room.currentIdx, 1);
-        startTurn(room);
-      }
-      return;
+    room.turnDeadline = null;
+    if (!eventOpts.toasts || !eventOpts.toasts.length) {
+      room.ticker = `${nextPlayer.name} ভাবছে…`;
     }
-    if (isPlayable(room, c, top)) found = c;
+    const delay = nextPlayer.disconnected
+      ? TURN_BOT_GRACE_MS
+      : (room.botSpeedFast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS);
+    emitGameState(room, eventOpts);
+    scheduleBotMove(room, nextPlayer, delay);
   }
-  const msg = `${player.name} ${drawn}টি কার্ড টেনেছে`;
-  room.ticker = msg;
-  emitGameState(room, msg, false, 'draw');
+}
 
-  if (found && (!player.isHuman || player.disconnected) && autoPlayIfBot) {
-    executePlay(room, player, found, pickBestColor(player), pickSwapTarget(room, player));
-  } else if (found && player.isHuman && !player.disconnected) {
+function handleTakePenalty(room, player) {
+  const res = engine.takeStackedPenalty(room, player);
+  if (res.winner) {
+    finishGame(room, res.winner);
+    const toasts = [...res.toasts, { text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
+    emitGameState(room, { toasts, sfx: 'win' });
+    return;
+  }
+  advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
+}
+
+function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
+  const prevIds = new Set(player.hand.map(c => c.id));
+  const res = engine.drawUntilPlayable(room, player);
+
+  if (res.winner) {
+    finishGame(room, res.winner);
+    const toasts = [...res.toasts, { text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
+    emitGameState(room, { toasts, sfx: 'win' });
+    return;
+  }
+
+  if (res.eliminated) {
+    room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
+    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
+    return;
+  }
+
+  const lastDrawn = player.hand.find(c => !prevIds.has(c.id))
+    ? player.hand[player.hand.length - 1].id
+    : null;
+
+  if (res.found && (!player.isHuman || player.disconnected) && autoPlayIfBot) {
+    handlePlayCard(
+      room,
+      player,
+      res.found,
+      engine.pickBestColor(player),
+      engine.pickSwapTarget(room, player),
+      res.toasts
+    );
+  } else if (res.found && player.isHuman && !player.disconnected) {
     room.ticker = `${player.name} ম্যাচিং কার্ড পেয়েছেন — এখন খেলুন!`;
-    emitGameState(room);
+    scheduleTurnTimeout(room, player);
+    emitGameState(room, { toasts: res.toasts, sfx: res.sfx, lastDrawnId: lastDrawn });
   } else {
-    room.currentIdx = nextActiveIndex(room, room.currentIdx, 1);
-    startTurn(room);
+    room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
+    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
   }
 }
 
-function runBotTurn(room, bot) {
-  if (room.gameOver || bot.eliminated) return;
+function handlePlayCard(room, player, card, chosenColor = null, swapTarget = null, prefixToasts = []) {
+  const res = engine.applyPlayCard(room, player, card, chosenColor, swapTarget);
+  if (!res) return;
+  const toasts = [...prefixToasts, ...res.toasts];
+  if (res.winner) {
+    finishGame(room, res.winner);
+    toasts.push({ text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false });
+    emitGameState(room, { toasts, sfx: 'win', burstColors: res.burstColors });
+    return;
+  }
+  advanceAndEmitTurn(room, {
+    toasts,
+    sfx: res.sfx,
+    burstColors: res.burstColors,
+    keepTicker: Boolean(res.toasts.length)
+  });
+}
+
+function runBotTurn(room, bot, isTimeoutAuto = false) {
+  if (room.gameOver || !room.started || bot.eliminated) return;
+  if (room.players[room.currentIdx]?.id !== bot.id) return;
+
   const top = room.discard[room.discard.length - 1];
-  const playable = bot.hand.filter(c => isPlayable(room, c, top));
+  const playable = bot.hand.filter(c => engine.isPlayable(room, c, top));
+  const prefix = isTimeoutAuto
+    ? [{ text: `⏰ ${bot.name}-এর সময় শেষ — অটো চাল!`, isDanger: false }]
+    : [];
+
   if (room.pendingDraw > 0) {
     if (playable.length > 0) {
-      playable.sort((a, b) => drawValue(b) - drawValue(a));
-      executePlay(room, bot, playable[0], pickBestColor(bot), pickSwapTarget(room, bot));
+      playable.sort((a, b) => engine.drawValue(b) - engine.drawValue(a));
+      handlePlayCard(room, bot, playable[0], engine.pickBestColor(bot), engine.pickSwapTarget(room, bot), prefix);
     } else {
-      takeStackedPenalty(room, bot);
+      handleTakePenalty(room, bot);
     }
     return;
   }
   if (playable.length === 0) {
-    drawUntilPlayable(room, bot, true);
+    handleDrawUntilPlayable(room, bot, true);
     return;
   }
-  playable.sort((a, b) => scoreBotCard(b, bot) - scoreBotCard(a, bot));
+  playable.sort((a, b) => engine.scoreBotCard(b, bot) - engine.scoreBotCard(a, bot));
   if (bot.hand.length === 2) {
     bot.unoSaid = true;
-    emitGameState(room, `⚡ ${bot.name}: UNO!`, false, 'uno');
+    prefix.push({ text: `⚡ ${bot.name}: UNO!`, isDanger: false });
   }
-  executePlay(room, bot, playable[0], pickBestColor(bot), pickSwapTarget(room, bot));
-}
-
-function executePlay(room, player, card, chosenColor = null, swapTarget = null) {
-  if (room.gameOver) return;
-  const idx = player.hand.findIndex(c => c.id === card.id);
-  if (idx === -1) return;
-  player.hand.splice(idx, 1);
-  card.rot = Math.floor(Math.random() * 34) - 17;
-  card.ox = Math.floor(Math.random() * 14) - 7;
-  card.oy = Math.floor(Math.random() * 14) - 7;
-  room.discard.push(card);
-
-  let toastMsg = '';
-  let isDanger = false;
-  let sfx = 'play';
-
-  // UNO check
-  if (player.isHuman && player.hand.length === 1) {
-    if (!player.unoSaid) {
-      toastMsg = `⚠️ ${player.name} UNO চাপেননি! +2 পেনাল্টি!`;
-      isDanger = true;
-      sfx = 'boom';
-      player.hand.push(drawOne(room), drawOne(room));
-    } else {
-      toastMsg = `🔥 ${player.name}: UNO!`;
-      sfx = 'uno';
-    }
-    player.unoSaid = false;
-  } else if (player.hand.length > 1) {
-    player.unoSaid = false;
-  }
-
-  room.currentColor = card.color === 'wild'
-    ? (COLORS.includes(chosenColor) ? chosenColor : pickBestColor(player))
-    : card.color;
-
-  let stepAdvance = 1;
-  let skipTurnForRoulette = false;
-  const dv = drawValue(card);
-
-  if (dv > 0) {
-    room.pendingDraw += dv;
-    room.minStackVal = Math.max(room.minStackVal, dv);
-    if (card.value === 'rev+4') room.direction *= -1;
-    sfx = 'stack';
-    isDanger = dv >= 6;
-    toastMsg = `🔥 ${player.name}: ${card.value.toUpperCase()}! স্ট্যাক এখন +${room.pendingDraw}`;
-    room.ticker = toastMsg;
-  } else if (card.value === 'skip') {
-    sfx = 'skip';
-    stepAdvance = 2;
-    toastMsg = `🚫 ${player.name} পরের জনকে স্কিপ করেছে!`;
-    room.ticker = toastMsg;
-  } else if (card.value === 'reverse') {
-    sfx = 'reverse';
-    room.direction *= -1;
-    if (activePlayers(room).length === 2) stepAdvance = 2;
-    toastMsg = `⇄ ${player.name} খেলার দিক উল্টে দিয়েছে!`;
-    room.ticker = toastMsg;
-  } else if (card.value === 'skip_all') {
-    sfx = 'skip';
-    stepAdvance = 0;
-    toastMsg = `⏭️ ${player.name}: Skip Everyone! আবার ওর পালা!`;
-    room.ticker = toastMsg;
-  } else if (card.value === 'discard_all') {
-    const sameColor = player.hand.filter(c => c.color === card.color);
-    if (sameColor.length > 0) {
-      player.hand = player.hand.filter(c => c.color !== card.color);
-      sameColor.forEach(sc => {
-        sc.rot = Math.floor(Math.random() * 34) - 17;
-        room.discard.push(sc);
-      });
-    }
-    toastMsg = `🗑️ ${player.name} সব ${COLOR_BN[card.color]} কার্ড ফেলেছে! (${sameColor.length + 1}টি)`;
-    room.ticker = toastMsg;
-  } else if (card.value === '7') {
-    const target = (swapTarget && !swapTarget.eliminated && swapTarget.id !== player.id)
-      ? swapTarget
-      : pickSwapTarget(room, player);
-    if (target) {
-      const tmp = player.hand;
-      player.hand = target.hand;
-      target.hand = tmp;
-      sfx = 'swap';
-      toastMsg = `🔄 ${player.name} আর ${target.name} হাত বদল করেছে!`;
-      room.ticker = toastMsg;
-    }
-  } else if (card.value === '0') {
-    const alive = activePlayers(room);
-    if (alive.length > 1) {
-      const saved = alive.map(p => p.hand);
-      if (room.direction === 1) {
-        for (let i = 0; i < alive.length; i++) alive[(i + 1) % alive.length].hand = saved[i];
-      } else {
-        for (let i = 0; i < alive.length; i++) alive[(i - 1 + alive.length) % alive.length].hand = saved[i];
-      }
-      sfx = 'swap';
-      toastMsg = '🔁 ০ কার্ড! সবার হাত পরের জনের কাছে চলে গেছে!';
-      room.ticker = toastMsg;
-    }
-  } else if (card.value === 'roulette') {
-    const victim = room.players[nextActiveIndex(room, room.currentIdx, 1)];
-    let drawnCount = 0;
-    let hit = false;
-    while (!hit && drawnCount < 25 && !victim.eliminated) {
-      const c = drawOne(room);
-      victim.hand.push(c);
-      drawnCount++;
-      if (c.color === room.currentColor) hit = true;
-      if (checkMercy(room, victim)) break;
-    }
-    sfx = 'boom';
-    isDanger = true;
-    toastMsg = `🎡 কালার রুলেট (${COLOR_BN[room.currentColor]})! ${victim.name} ${drawnCount}টি কার্ড টেনেছে!`;
-    room.ticker = toastMsg;
-    skipTurnForRoulette = true;
-  } else {
-    room.ticker = `${player.name} ${COLOR_BN[card.color]} ${card.value} খেলেছে।`;
-  }
-
-  emitGameState(room, toastMsg || null, isDanger, sfx);
-
-  if (player.hand.length === 0 && !player.eliminated) {
-    checkWinner(room);
-    return;
-  }
-  if (checkWinner(room)) return;
-
-  room.currentIdx = nextActiveIndex(room, room.currentIdx, skipTurnForRoulette ? 2 : stepAdvance);
-  startTurn(room);
+  handlePlayCard(room, bot, playable[0], engine.pickBestColor(bot), engine.pickSwapTarget(room, bot), prefix);
 }
 
 function startRoomMatch(room) {
-  clearTimeout(room.botTimer);
-  room.cardUid = 1;
-  room.deck = buildDeck(room);
-  room.discard = [];
-  room.currentIdx = 0;
-  room.direction = 1;
-  room.pendingDraw = 0;
-  room.minStackVal = 0;
-  room.gameOver = false;
-  room.started = true;
-  room.winnerTitle = '';
-  room.winnerDesc = '';
+  clearRoomTimers(room);
 
-  room.players = room.members.map((m, idx) => ({
+  // Drop any humans who disconnected and haven't reconnected before rematch
+  room.members = room.members.filter(m => m.isBot || !m.disconnected);
+  ensureRoomHost(room);
+  if (!room.members.some(m => !m.isBot)) {
+    deleteRoom(room);
+    return;
+  }
+
+  // Keep host sync accurate in client lobby
+  emitLobby(room);
+
+  const players = room.members.map((m, idx) => ({
     id: idx,
     socketId: m.isBot ? null : m.socketId,
+    token: m.isBot ? null : m.token,
     name: m.name,
-    avatar: m.isBot ? '🤖' : AVATARS[idx % AVATARS.length],
+    avatar: m.isBot ? '🤖' : engine.AVATARS[idx % engine.AVATARS.length],
     isHuman: !m.isBot,
     eliminated: false,
     unoSaid: false,
@@ -525,11 +400,12 @@ function startRoomMatch(room) {
     hand: []
   }));
 
-  if (room.players.length === 1) {
-    room.players.push({
+  if (players.length === 1) {
+    players.push({
       id: 1,
       socketId: null,
-      name: BOT_NAMES[0],
+      token: null,
+      name: engine.pickUniqueBotName(players.map(p => p.name)),
       avatar: '🤖',
       isHuman: false,
       eliminated: false,
@@ -539,42 +415,47 @@ function startRoomMatch(room) {
     });
   }
 
-  for (let r = 0; r < 7; r++) {
-    for (const p of room.players) p.hand.push(drawOne(room));
-  }
-
-  let first = drawOne(room);
-  let tries = 0;
-  while (first.color === 'wild' && tries < 30) {
-    room.deck.unshift(first);
-    first = drawOne(room);
-    tries++;
-  }
-  if (first.color === 'wild') first = makeCard(room, 'red', '5');
-  first.rot = -6;
-  first.ox = 0;
-  first.oy = 0;
-  room.discard.push(first);
-  room.currentColor = first.color;
-  room.ticker = 'খেলা শুরু! কার্ড খেলুন বা ডেক থেকে টানুন।';
+  room.started = true;
+  engine.initMatch(room, players);
 
   logEvent('START', `room=${room.code} players=[${room.players.map(p => p.name).join(', ')}]`);
   io.to(room.code).emit('game_started', { roomCode: room.code });
-  startTurn(room);
+  advanceAndEmitTurn(room, { keepTicker: true });
 }
 
 io.on('connection', (socket) => {
   let joinedRoomCode = null;
+  const lastEventAt = new Map();
+
+  function allowEvent(name, minGapMs = 120) {
+    const now = Date.now();
+    const prev = lastEventAt.get(name) || 0;
+    if (now - prev < minGapMs) return false;
+    lastEventAt.set(name, now);
+    return true;
+  }
+
   logEvent('CONNECT', `socket=${socket.id} online=${io.engine.clientsCount}`);
 
-  socket.on('host_room', ({ name } = {}) => {
-    if (joinedRoomCode) leaveCurrentRoom();
+  socket.on('host_room', (payload = {}) => {
+    if (!allowEvent('host_room', 500)) return;
+    if (rooms.size >= MAX_ROOMS) {
+      socket.emit('room_error', 'সার্ভার এখন পূর্ণ — একটু পর আবার চেষ্টা করুন।');
+      return;
+    }
+    if (joinedRoomCode) leaveCurrentRoom(true);
     const code = generateRoomCode();
-    const cleanName = String(name || 'হোস্ট').trim().slice(0, 14) || 'হোস্ট';
+    if (!code) {
+      socket.emit('room_error', 'নতুন রুম তৈরি করা যাচ্ছে না — একটু পর চেষ্টা করুন।');
+      return;
+    }
+    const cleanName = sanitizeName(payload && payload.name, 'হোস্ট');
+    const token = generateToken();
     const room = {
       code,
       hostSocketId: socket.id,
-      members: [{ socketId: socket.id, name: cleanName, isBot: false }],
+      botSpeedFast: false,
+      members: [{ socketId: socket.id, token, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null }],
       players: [],
       deck: [],
       discard: [],
@@ -589,17 +470,26 @@ io.on('connection', (socket) => {
       winnerTitle: '',
       winnerDesc: '',
       cardUid: 1,
-      botTimer: null
+      turnDeadline: null,
+      botTimer: null,
+      turnTimer: null,
+      cleanupTimer: null
     };
     rooms.set(code, room);
     joinedRoomCode = code;
     socket.join(code);
     logEvent('HOST', `room=${code} host="${cleanName}"`);
+    socket.emit('session_token', { roomCode: code, token, name: cleanName });
     emitLobby(room);
   });
 
-  socket.on('join_room', ({ code, name } = {}) => {
-    const cleanCode = String(code || '').trim();
+  socket.on('join_room', (payload = {}) => {
+    if (!allowEvent('join_room', 300)) return;
+    const cleanCode = String((payload && payload.code) || '').trim();
+    if (!/^\d{4}$/.test(cleanCode)) {
+      socket.emit('room_error', 'সঠিক ৪ ডিজিট সংখ্যা কোড লিখুন।');
+      return;
+    }
     const room = rooms.get(cleanCode);
     if (!room) {
       socket.emit('room_error', 'এই রুম কোডটি পাওয়া যায়নি!');
@@ -613,46 +503,139 @@ io.on('connection', (socket) => {
       socket.emit('room_error', 'রুমটি পূর্ণ (সর্বোচ্চ ৪ জন)।');
       return;
     }
-    if (joinedRoomCode) leaveCurrentRoom();
-    const cleanName = String(name || 'বন্ধু').trim().slice(0, 14) || 'বন্ধু';
-    room.members.push({ socketId: socket.id, name: cleanName, isBot: false });
+    if (joinedRoomCode) leaveCurrentRoom(true);
+    const cleanName = sanitizeName(payload && payload.name, 'বন্ধু');
+    const token = generateToken();
+    room.members.push({ socketId: socket.id, token, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null });
     joinedRoomCode = cleanCode;
     socket.join(cleanCode);
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+    ensureRoomHost(room);
     logEvent('JOIN', `room=${cleanCode} player="${cleanName}" members=${room.members.length}`);
+    socket.emit('session_token', { roomCode: cleanCode, token, name: cleanName });
     emitLobby(room);
   });
 
+  socket.on('rejoin_room', (payload = {}) => {
+    if (!allowEvent('rejoin_room', 300)) return;
+    const cleanCode = String((payload && payload.code) || '').trim();
+    const token = typeof payload?.token === 'string' ? payload.token : '';
+    if (!/^\d{4}$/.test(cleanCode) || !token) {
+      socket.emit('rejoin_failed');
+      return;
+    }
+    const room = rooms.get(cleanCode);
+    if (!room) {
+      socket.emit('rejoin_failed');
+      return;
+    }
+    const member = room.members.find(m => !m.isBot && m.token === token);
+    if (!member) {
+      socket.emit('rejoin_failed');
+      return;
+    }
+
+    if (joinedRoomCode && joinedRoomCode !== cleanCode) leaveCurrentRoom(true);
+
+    // Transfer host ownership if this rejoining member was the previous host
+    const wasHost = room.hostSocketId === member.socketId || !room.hostSocketId;
+    if (member.disconnectTimer) {
+      clearTimeout(member.disconnectTimer);
+      member.disconnectTimer = null;
+    }
+    member.socketId = socket.id;
+    member.disconnected = false;
+    if (wasHost) room.hostSocketId = socket.id;
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+
+    joinedRoomCode = cleanCode;
+    socket.join(cleanCode);
+    ensureRoomHost(room);
+
+    const player = room.players.find(p => p.token === token);
+    if (player) {
+      player.socketId = socket.id;
+      player.disconnected = false;
+    }
+
+    logEvent('REJOIN', `room=${cleanCode} player="${member.name}" started=${room.started}`);
+    socket.emit('session_token', { roomCode: cleanCode, token, name: member.name });
+    emitLobby(room);
+
+    if (room.started || room.gameOver) {
+      socket.emit('game_started', { roomCode: cleanCode });
+      // If it's currently this player's turn and the game is active, replace grace bot timer with human turn timer
+      if (room.started && !room.gameOver && player && room.players[room.currentIdx]?.id === player.id) {
+        clearTimeout(room.botTimer);
+        room.botTimer = null;
+        setHumanTurnTicker(room, player);
+        scheduleTurnTimeout(room, player);
+      }
+      emitGameState(room, {
+        toasts: [{ text: `✅ ${member.name} আবার কানেক্ট হয়েছেন!`, isDanger: false }]
+      });
+    }
+  });
+
   socket.on('add_bot', () => {
+    if (!allowEvent('add_bot', 200)) return;
     const room = rooms.get(joinedRoomCode);
     if (!room || room.hostSocketId !== socket.id || room.started || room.members.length >= 4) return;
-    const botName = BOT_NAMES[room.members.length % BOT_NAMES.length];
+    const botName = engine.pickUniqueBotName(room.members.map(m => m.name));
     room.members.push({
       socketId: null,
+      token: null,
       name: botName,
-      isBot: true
+      isBot: true,
+      disconnected: false,
+      disconnectTimer: null
     });
     logEvent('BOT_ADD', `room=${room.code} bot="${botName}" members=${room.members.length}`);
     emitLobby(room);
   });
 
-  socket.on('start_game', () => {
+  socket.on('set_bot_speed', (payload = {}) => {
+    if (!allowEvent('set_bot_speed', 200)) return;
     const room = rooms.get(joinedRoomCode);
     if (!room || room.hostSocketId !== socket.id) return;
+    room.botSpeedFast = Boolean(payload && payload.fast);
+    emitLobby(room);
+    if (room.started) {
+      emitGameState(room, {
+        toasts: [{
+          text: room.botSpeedFast ? '🚀 হোস্ট বট স্পিড: ফাস্ট করেছেন' : '⚡ হোস্ট বট স্পিড: নরমাল করেছেন',
+          isDanger: false
+        }]
+      });
+    }
+  });
+
+  socket.on('start_game', () => {
+    if (!allowEvent('start_game', 500)) return;
+    const room = rooms.get(joinedRoomCode);
+    if (!room || room.hostSocketId !== socket.id || room.started) return;
     startRoomMatch(room);
   });
 
   socket.on('player_action', (action = {}) => {
+    if (!allowEvent('player_action', 100)) return;
+    if (!action || typeof action !== 'object') return;
     const room = rooms.get(joinedRoomCode);
     if (!room || !room.started || room.gameOver) return;
     const seatIdx = room.players.findIndex(p => p.socketId === socket.id);
     if (seatIdx === -1) return;
     const player = room.players[seatIdx];
-    if (player.eliminated) return;
+    if (player.eliminated || player.disconnected) return;
 
     if (action.kind === 'uno') {
-      if (player.hand.length <= 2) {
+      if (player.hand.length <= 2 && !player.unoSaid) {
         player.unoSaid = true;
-        emitGameState(room, `🔥 ${player.name}: UNO!`, false, 'uno');
+        emitGameState(room, {
+          toasts: [{ text: `🔥 ${player.name}: UNO!`, isDanger: false }],
+          sfx: 'uno'
+        });
       }
       return;
     }
@@ -660,70 +643,153 @@ io.on('connection', (socket) => {
     if (seatIdx !== room.currentIdx) return;
 
     if (action.kind === 'draw') {
-      if (room.pendingDraw > 0) takeStackedPenalty(room, player);
-      else drawUntilPlayable(room, player, false);
+      clearTimeout(room.turnTimer);
+      room.turnTimer = null;
+      if (room.pendingDraw > 0) handleTakePenalty(room, player);
+      else handleDrawUntilPlayable(room, player, false);
       return;
     }
 
     if (action.kind === 'play') {
-      const card = player.hand.find(c => c.id === action.cardId);
+      const cardId = Number(action.cardId);
+      if (!Number.isInteger(cardId)) return;
+      const card = player.hand.find(c => c.id === cardId);
       const top = room.discard[room.discard.length - 1];
-      if (!card || !isPlayable(room, card, top)) return;
-      const target = action.swapTargetId !== undefined ? room.players[action.swapTargetId] : null;
-      executePlay(room, player, card, action.color || null, target);
+      if (!card || !engine.isPlayable(room, card, top)) return;
+      clearTimeout(room.turnTimer);
+      room.turnTimer = null;
+      const chosenColor = engine.COLORS.includes(action.color) ? action.color : null;
+      const swapId = Number(action.swapTargetId);
+      const target = Number.isInteger(swapId) && swapId >= 0 && swapId < room.players.length
+        ? room.players[swapId]
+        : null;
+      handlePlayCard(room, player, card, chosenColor, target);
     }
   });
 
-  function leaveCurrentRoom() {
+  function leaveCurrentRoom(isVoluntary = false) {
     if (!joinedRoomCode) return;
-    const room = rooms.get(joinedRoomCode);
-    socket.leave(joinedRoomCode);
+    const code = joinedRoomCode;
+    const room = rooms.get(code);
+    socket.leave(code);
     joinedRoomCode = null;
     if (!room) return;
 
+    const member = room.members.find(m => !m.isBot && m.socketId === socket.id);
+
     if (!room.started) {
+      if (isVoluntary || room.gameOver) {
+        if (member && member.disconnectTimer) clearTimeout(member.disconnectTimer);
+        room.members = room.members.filter(m => m.socketId !== socket.id);
+        const anyConnectedHuman = room.members.some(m => !m.isBot && !m.disconnected);
+        if (!anyConnectedHuman) {
+          deleteRoom(room);
+          return;
+        }
+        ensureRoomHost(room);
+        emitLobby(room);
+        if (room.gameOver) emitGameState(room);
+      } else if (member) {
+        // Unexpected disconnect in lobby: keep seat briefly for refresh/reconnect
+        member.disconnected = true;
+        ensureRoomHost(room);
+        emitLobby(room);
+        member.disconnectTimer = setTimeout(() => {
+          if (!rooms.has(code) || !member.disconnected) return;
+          if (!room.started) {
+            room.members = room.members.filter(m => m !== member);
+            if (!room.members.some(m => !m.isBot)) {
+              deleteRoom(room);
+              return;
+            }
+            ensureRoomHost(room);
+            emitLobby(room);
+          }
+        }, LOBBY_DISCONNECT_GRACE_MS);
+      }
+      return;
+    }
+
+    // Active game in progress
+    const p = room.players.find(pl => pl.socketId === socket.id);
+    if (isVoluntary) {
+      // Remove from members so they don't appear as a ghost on rematch
       room.members = room.members.filter(m => m.socketId !== socket.id);
-      const anyHuman = room.members.some(m => !m.isBot);
-      if (!anyHuman) {
-        clearTimeout(room.botTimer);
-        rooms.delete(room.code);
-        return;
-      }
-      if (room.hostSocketId === socket.id) {
-        const nextHuman = room.members.find(m => !m.isBot);
-        room.hostSocketId = nextHuman.socketId;
-      }
-      emitLobby(room);
-    } else {
-      const p = room.players.find(pl => pl.socketId === socket.id);
       if (p) {
         p.disconnected = true;
-        p.isHuman = false;
-        const msg = `⚠️ ${p.name} ডিসকানেক্ট হয়েছেন — বট তার জায়গায় খেলবে`;
-        emitGameState(room, msg, true);
+        p.socketId = null;
+        p.token = null;
+      }
+      ensureRoomHost(room);
+      emitLobby(room);
+      const anyRemaining = room.players.some(pl => pl.isHuman && !pl.disconnected);
+      if (!anyRemaining) {
+        deleteRoom(room);
+        return;
+      }
+      if (p) {
+        const msg = `👋 ${p.name} রুম ছেড়ে চলে গেছেন — বট তার জায়গায় খেলবে`;
+        emitGameState(room, { toasts: [{ text: msg, isDanger: true }] });
         if (room.currentIdx === p.id && !room.gameOver) {
-          clearTimeout(room.botTimer);
-          room.botTimer = setTimeout(() => runBotTurn(room, p), 900);
+          clearTimeout(room.turnTimer);
+          scheduleBotMove(room, p, room.botSpeedFast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS);
         }
       }
+    } else {
+      // Unexpected disconnect: keep token intact for seamless rejoin!
+      if (member) member.disconnected = true;
+      if (p) {
+        p.disconnected = true;
+        const msg = `⚠️ ${p.name} ডিসকানেক্ট হয়েছেন — রিকানেক্টের অপেক্ষায়`;
+        emitGameState(room, { toasts: [{ text: msg, isDanger: true }] });
+        if (room.currentIdx === p.id && !room.gameOver) {
+          clearTimeout(room.turnTimer);
+          scheduleBotMove(room, p, TURN_BOT_GRACE_MS);
+        }
+      }
+      ensureRoomHost(room);
+      emitLobby(room);
+
       const remainingHumans = room.players.some(pl => pl.isHuman && !pl.disconnected);
       if (!remainingHumans) {
-        clearTimeout(room.botTimer);
-        rooms.delete(room.code);
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = setTimeout(() => {
+          if (!rooms.has(code)) return;
+          const stillEmpty = !room.players.some(pl => pl.isHuman && !pl.disconnected);
+          if (stillEmpty) deleteRoom(room);
+        }, EMPTY_ROOM_CLEANUP_MS);
       }
     }
   }
 
   socket.on('leave_room', () => {
     logEvent('LEAVE', `socket=${socket.id} room=${joinedRoomCode || '-'}`);
-    leaveCurrentRoom();
+    leaveCurrentRoom(true);
   });
+
   socket.on('disconnect', (reason) => {
     logEvent('DISCONNECT', `socket=${socket.id} room=${joinedRoomCode || '-'} reason=${reason} online=${io.engine.clientsCount}`);
-    leaveCurrentRoom();
+    leaveCurrentRoom(false);
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`UNO No Mercy server running on http://localhost:${PORT}`);
-});
+function gracefulShutdown(signal) {
+  logEvent('SHUTDOWN', `signal=${signal}`);
+  for (const room of rooms.values()) clearRoomTimers(room);
+  rooms.clear();
+  io.close(() => {
+    server.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`UNO No Mercy server running on http://localhost:${PORT}`);
+  });
+}
+
+module.exports = { app, server, io, rooms };
