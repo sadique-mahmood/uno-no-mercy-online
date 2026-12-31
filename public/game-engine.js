@@ -317,6 +317,7 @@
     card.ox = Math.floor(Math.random() * 14) - 7;
     card.oy = Math.floor(Math.random() * 14) - 7;
     state.discard.push(card);
+    const playedCards = [card];
 
     state.currentColor = card.color === 'wild'
       ? (COLORS.includes(chosenColor) ? chosenColor : pickBestColor(player))
@@ -341,6 +342,7 @@
         sameColor.forEach(sc => {
           sc.rot = Math.floor(Math.random() * 34) - 17;
           state.discard.push(sc);
+          playedCards.push(sc);
         });
       }
       burstColors = [COLOR_HEX[card.color], '#fde047'];
@@ -469,6 +471,8 @@
     }
 
     return {
+      actorId: player.id,
+      playedCards,
       toasts,
       toast: toasts.length ? toasts[toasts.length - 1] : null,
       isDanger,

@@ -152,6 +152,8 @@ function emitGameState(room, opts = {}) {
     sfx = null,
     burstColors = null,
     lastDrawnId = null,
+    lastPlay = null,
+    lastDraw = null,
     targetSeatIdx = null
   } = opts;
   const primaryToast = toasts.length ? toasts[toasts.length - 1] : null;
@@ -177,6 +179,8 @@ function emitGameState(room, opts = {}) {
       botSpeedFast: Boolean(room.botSpeedFast),
       turnDeadline: room.turnDeadline || null,
       lastDrawnId: seatIdx === room.currentIdx ? lastDrawnId : null,
+      lastPlay,
+      lastDraw,
       burstColors,
       toasts,
       toast: primaryToast,
@@ -275,29 +279,31 @@ function advanceAndEmitTurn(room, eventOpts = {}) {
 
 function handleTakePenalty(room, player) {
   const res = engine.takeStackedPenalty(room, player);
+  const lastDraw = { actorId: player.id, count: Math.min(res.amt || 0, 4) };
   if (res.winner) {
     finishGame(room, res.winner);
     const toasts = [...res.toasts, { text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
-    emitGameState(room, { toasts, sfx: 'win' });
+    emitGameState(room, { toasts, sfx: 'win', lastDraw });
     return;
   }
-  advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
+  advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
 }
 
 function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
   const prevIds = new Set(player.hand.map(c => c.id));
   const res = engine.drawUntilPlayable(room, player);
+  const lastDraw = res.drawn > 0 ? { actorId: player.id, count: Math.min(res.drawn, 4) } : null;
 
   if (res.winner) {
     finishGame(room, res.winner);
     const toasts = [...res.toasts, { text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
-    emitGameState(room, { toasts, sfx: 'win' });
+    emitGameState(room, { toasts, sfx: 'win', lastDraw });
     return;
   }
 
   if (res.eliminated) {
     room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
-    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
+    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
     return;
   }
 
@@ -317,10 +323,10 @@ function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
   } else if (res.found && player.isHuman && !player.disconnected) {
     room.ticker = `${player.name} ম্যাচিং কার্ড পেয়েছেন — এখন খেলুন!`;
     scheduleTurnTimeout(room, player);
-    emitGameState(room, { toasts: res.toasts, sfx: res.sfx, lastDrawnId: lastDrawn });
+    emitGameState(room, { toasts: res.toasts, sfx: res.sfx, lastDrawnId: lastDrawn, lastDraw });
   } else {
     room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
-    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx });
+    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
   }
 }
 
@@ -328,16 +334,21 @@ function handlePlayCard(room, player, card, chosenColor = null, swapTarget = nul
   const res = engine.applyPlayCard(room, player, card, chosenColor, swapTarget);
   if (!res) return;
   const toasts = [...prefixToasts, ...res.toasts];
+  const lastPlay = {
+    actorId: res.actorId,
+    cards: (res.playedCards || [card]).slice(-5)
+  };
   if (res.winner) {
     finishGame(room, res.winner);
     toasts.push({ text: `🏆 ${res.winner.winner.name} চ্যাম্পিয়ন!`, isDanger: false });
-    emitGameState(room, { toasts, sfx: 'win', burstColors: res.burstColors });
+    emitGameState(room, { toasts, sfx: 'win', burstColors: res.burstColors, lastPlay });
     return;
   }
   advanceAndEmitTurn(room, {
     toasts,
     sfx: res.sfx,
     burstColors: res.burstColors,
+    lastPlay,
     keepTicker: Boolean(res.toasts.length)
   });
 }

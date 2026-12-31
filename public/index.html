@@ -100,6 +100,41 @@
     z-index: 130;
   }
 
+  #fly-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 90;
+  }
+  .fly-card {
+    position: fixed;
+    left: 0;
+    top: 0;
+    margin: 0 !important;
+    transform-origin: center center;
+    will-change: transform, opacity;
+    filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55));
+  }
+  .fly-mini-back {
+    position: fixed;
+    left: 0;
+    top: 0;
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+  .discard-stack .stacked-card.awaiting-land {
+    opacity: 0;
+  }
+  .discard-ring.land-pulse {
+    animation: discardRingPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes discardRingPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.07); }
+    100% { transform: scale(1); }
+  }
+
   /* MAIN APP GRID */
   .app {
     position: relative;
@@ -1259,6 +1294,7 @@
 <body>
 <div class="bg-decor" id="bg-decor"></div>
 <div class="arena-oval"></div>
+<div id="fly-layer"></div>
 <canvas id="fx-canvas"></canvas>
 <div class="toast-wrap" id="toast-wrap"></div>
 
@@ -1625,9 +1661,14 @@
   let pendingWildCard = null;
   let botTimer = null;
   let lastHumanViewIdx = -1;
+  let pendingThrowOrigin = null; // { cardId, rect }
+  const flyingHideIds = new Set();
+  const optimisticPlayedIds = new Set();
+  const reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   const els = {
     app: document.getElementById('app'),
+    flyLayer: document.getElementById('fly-layer'),
     seatTop: document.getElementById('seat-top'),
     seatLeft: document.getElementById('seat-left'),
     seatRight: document.getElementById('seat-right'),
@@ -1729,6 +1770,185 @@
 
   function setTicker(msg) { els.ticker.textContent = msg; }
 
+  // Card Throw & Draw Flight Animations
+  function canAnimateCards() {
+    if (!els.flyLayer || document.hidden) return false;
+    if (reducedMotionQuery && reducedMotionQuery.matches) return false;
+    return typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+  }
+
+  function clearCardAnimations() {
+    flyingHideIds.clear();
+    optimisticPlayedIds.clear();
+    pendingThrowOrigin = null;
+    if (els.flyLayer) els.flyLayer.innerHTML = '';
+  }
+
+  function getSeatElementForActor(actorId) {
+    const viewIdx = getViewingPlayerIndex();
+    const n = state.players.length;
+    if (!n || actorId === viewIdx) return els.playerHand;
+    const rel = (actorId - viewIdx + n) % n;
+    if (n === 2) return els.seatTop;
+    if (n === 3) return rel === 1 ? els.seatLeft : els.seatRight;
+    if (rel === 1) return els.seatLeft;
+    if (rel === 2) return els.seatTop;
+    return els.seatRight;
+  }
+
+  function getActorOriginRect(actorId, explicitRect = null) {
+    if (explicitRect && explicitRect.width > 0 && explicitRect.height > 0) return explicitRect;
+    const el = getSeatElementForActor(actorId);
+    if (!el) return null;
+    const avatar = el.querySelector && el.querySelector('.avatar-ring');
+    const target = avatar || el;
+    const rect = target.getBoundingClientRect();
+    if (!rect.width && !rect.height) return null;
+    return rect;
+  }
+
+  function triggerDiscardLandPulse() {
+    els.discardRing.classList.remove('land-pulse');
+    void els.discardRing.offsetWidth;
+    els.discardRing.classList.add('land-pulse');
+  }
+
+  function revealDiscardCard(cardId) {
+    flyingHideIds.delete(cardId);
+    const matches = els.discardStack.querySelectorAll(`[data-card-id="${cardId}"]`);
+    matches.forEach(node => node.classList.remove('awaiting-land'));
+  }
+
+  function animateThrowCards(cards, actorId, explicitRect = null, hideInDiscard = true) {
+    if (!canAnimateCards() || !Array.isArray(cards) || !cards.length) return;
+    const dstRect = els.discardStack.getBoundingClientRect();
+    if (!dstRect.width || !dstRect.height) return;
+    const srcRect = getActorOriginRect(actorId, explicitRect);
+    if (!srcRect) return;
+
+    const isViewer = actorId === getViewingPlayerIndex();
+    const dstCx = dstRect.left + dstRect.width / 2;
+    const dstCy = dstRect.top + dstRect.height / 2;
+    const srcCx = srcRect.left + srcRect.width / 2;
+    const srcCy = srcRect.top + srcRect.height / 2;
+    const cardW = dstRect.width;
+    const cardH = dstRect.height;
+
+    const toFly = cards.slice(-5);
+    toFly.forEach((card, i) => {
+      if (!card) return;
+      const isTop = i === toFly.length - 1;
+      const endRot = isTop ? (card.rot || -4) * 0.45 : (card.rot || (i - 2) * 12);
+      const endOx = isTop ? 0 : (card.ox || 0);
+      const endOy = isTop ? 0 : (card.oy || 0);
+
+      const startX = srcCx - cardW / 2 + (isViewer ? 0 : (i - (toFly.length - 1) / 2) * 10);
+      const startY = srcCy - cardH / 2;
+      const endX = dstCx - cardW / 2 + endOx;
+      const endY = dstCy - cardH / 2 + endOy;
+
+      // Slight arc lift at midpoint so the throw feels physical
+      const midX = (startX + endX) / 2;
+      const midY = (startY + endY) / 2 - Math.max(28, Math.min(54, Math.hypot(endX - startX, endY - startY) * 0.16));
+      const startScale = isViewer ? 1.0 : 0.52;
+      const startRot = isViewer ? (endRot * 0.3) : (srcCx < dstCx ? -22 : srcCx > dstCx ? 22 : -14);
+      const midRot = (startRot + endRot) / 2 + (i % 2 === 0 ? -6 : 6);
+
+      const delay = i * 55;
+      const duration = 320;
+
+      if (hideInDiscard && card.id > 0) {
+        flyingHideIds.add(card.id);
+      }
+
+      const flyer = renderCardEl(card, 'fly-card');
+      flyer.style.width = `${cardW}px`;
+      flyer.style.height = `${cardH}px`;
+      flyer.style.zIndex = String(10 + i);
+      flyer.style.transform = `translate3d(${startX}px, ${startY}px, 0) scale(${startScale}) rotate(${startRot}deg)`;
+      els.flyLayer.appendChild(flyer);
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        flyer.remove();
+        if (hideInDiscard && card.id > 0) revealDiscardCard(card.id);
+        if (isTop) triggerDiscardLandPulse();
+      };
+
+      const anim = flyer.animate([
+        {
+          transform: `translate3d(${startX}px, ${startY}px, 0) scale(${startScale}) rotate(${startRot}deg)`,
+          opacity: isViewer ? 1 : 0.85
+        },
+        {
+          offset: 0.45,
+          transform: `translate3d(${midX}px, ${midY}px, 0) scale(1.16) rotate(${midRot}deg)`,
+          opacity: 1
+        },
+        {
+          transform: `translate3d(${endX}px, ${endY}px, 0) scale(1) rotate(${endRot}deg)`,
+          opacity: 1
+        }
+      ], {
+        duration,
+        delay,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both'
+      });
+
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
+      // Safety fallback in case browser skips animation callback
+      setTimeout(cleanup, duration + delay + 140);
+    });
+  }
+
+  function animateDrawCards(actorId, count = 1) {
+    if (!canAnimateCards() || count <= 0) return;
+    const deckRect = els.deckBtn.getBoundingClientRect();
+    const dstRect = getActorOriginRect(actorId, null);
+    if (!deckRect.width || !dstRect) return;
+
+    const shown = Math.min(count, 4);
+    const w = 44;
+    const h = 64;
+    const sx = deckRect.left + deckRect.width / 2 - w / 2;
+    const sy = deckRect.top + deckRect.height / 2 - h / 2;
+    const dx = dstRect.left + dstRect.width / 2 - w / 2;
+    const dy = dstRect.top + dstRect.height / 2 - h / 2;
+
+    for (let i = 0; i < shown; i++) {
+      const m = document.createElement('div');
+      m.className = 'mini-back fly-mini-back';
+      m.style.width = `${w}px`;
+      m.style.height = `${h}px`;
+      m.innerHTML = `<div class="mini-back-inner"><div class="mini-back-oval">UNO</div></div>`;
+      els.flyLayer.appendChild(m);
+
+      const delay = i * 55;
+      const duration = 260;
+      const mx = (sx + dx) / 2;
+      const my = (sy + dy) / 2 - 22;
+
+      const anim = m.animate([
+        { transform: `translate3d(${sx}px, ${sy}px, 0) scale(1.15) rotate(-10deg)`, opacity: 1 },
+        { offset: 0.5, transform: `translate3d(${mx}px, ${my}px, 0) scale(1.0) rotate(${i % 2 === 0 ? 8 : -8}deg)`, opacity: 1 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.72) rotate(0deg)`, opacity: 0.25 }
+      ], {
+        duration,
+        delay,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both'
+      });
+      const removeNode = () => m.remove();
+      anim.onfinish = removeNode;
+      anim.oncancel = removeNode;
+      setTimeout(removeNode, duration + delay + 120);
+    }
+  }
+
   function updateSpeedButtonUI() {
     const isClient = gameMode === 'room-client';
     els.speedBtn.disabled = isClient;
@@ -1827,6 +2047,7 @@
       els.passCurtain.classList.remove('open');
       els.roomPill.style.display = 'inline-flex';
       els.roomPill.textContent = `রুম: ${rc}`;
+      clearCardAnimations();
       SFX.play();
     });
     socket.on('game_state', (st) => {
@@ -1848,10 +2069,33 @@
       lastDrawnId = st.lastDrawnId || null;
 
       waitingForHuman = !state.gameOver && state.currentIdx === myRoomSeatIdx;
+      if (!waitingForHuman) {
+        pendingWildCard = null;
+        pendingThrowOrigin = null;
+        els.colorModal.classList.remove('open');
+        els.swapModal.classList.remove('open');
+      }
       busy = false;
       setTicker(state.ticker);
       updateSpeedButtonUI();
       updateTurnTimerUI();
+
+      // Trigger throw/draw animations before re-rendering discard pile
+      if (st.lastPlay && Array.isArray(st.lastPlay.cards) && st.lastPlay.cards.length) {
+        const remaining = st.lastPlay.cards.filter(c => {
+          if (c && optimisticPlayedIds.has(c.id)) {
+            optimisticPlayedIds.delete(c.id);
+            return false;
+          }
+          return true;
+        });
+        if (remaining.length) {
+          animateThrowCards(remaining, st.lastPlay.actorId, null, true);
+        }
+      }
+      if (st.lastDraw && st.lastDraw.count > 0) {
+        animateDrawCards(st.lastDraw.actorId, st.lastDraw.count);
+      }
 
       if (Array.isArray(st.toasts) && st.toasts.length) {
         showToasts(st.toasts);
@@ -2150,6 +2394,7 @@
     if (gameMode === 'room-host' && socket) { socket.emit('start_game'); return; }
 
     clearTimeout(botTimer);
+    clearCardAnimations();
     waitingForHuman = false;
     busy = false;
     pendingWildCard = null;
@@ -2235,9 +2480,12 @@
     }
   }
 
-  function applyOfflinePlay(player, card, chosenColor = null, swapTarget = null) {
+  function applyOfflinePlay(player, card, chosenColor = null, swapTarget = null, originRect = null) {
     const res = engine.applyPlayCard(state, player, card, chosenColor, swapTarget);
     if (!res) return;
+    if (res.playedCards && res.playedCards.length) {
+      animateThrowCards(res.playedCards, res.actorId, originRect, true);
+    }
     setTicker(state.ticker);
     showToasts(res.toasts);
     if (res.sfx && SFX[res.sfx]) SFX[res.sfx]();
@@ -2249,6 +2497,7 @@
 
   function applyOfflineTakePenalty(player) {
     const res = engine.takeStackedPenalty(state, player);
+    if (res.amt > 0) animateDrawCards(player.id, res.amt);
     setTicker(state.ticker);
     showToasts(res.toasts);
     if (res.sfx && SFX[res.sfx]) SFX[res.sfx]();
@@ -2262,6 +2511,7 @@
 
   function applyOfflineDrawUntilPlayable(player, autoPlayFound = false) {
     const res = engine.drawUntilPlayable(state, player);
+    if (res.drawn > 0) animateDrawCards(player.id, res.drawn);
     if (player.hand.length) lastDrawnId = player.hand[player.hand.length - 1].id;
     setTicker(state.ticker);
     showToasts(res.toasts);
@@ -2309,12 +2559,13 @@
     els.colorModal.classList.remove('open');
     els.swapModal.classList.remove('open');
     pendingWildCard = null;
+    pendingThrowOrigin = null;
     if (!state.gameOver && state.currentIdx === getViewingPlayerIndex()) {
       waitingForHuman = true;
     }
   }
 
-  function handleHumanCardClick(card) {
+  function handleHumanCardClick(card, cardBtnEl = null) {
     if (!waitingForHuman || busy || state.gameOver) return;
     const viewIdx = getViewingPlayerIndex();
     const human = state.players[viewIdx];
@@ -2322,6 +2573,9 @@
     if (!human || state.currentIdx !== viewIdx || !engine.isPlayable(state, card, top)) {
       toast('এই কার্ডটি এখন খেলা যাবে না!'); return;
     }
+    pendingThrowOrigin = cardBtnEl
+      ? { cardId: card.id, rect: cardBtnEl.getBoundingClientRect() }
+      : null;
     waitingForHuman = false;
     if (card.color === 'wild') {
       pendingWildCard = card;
@@ -2359,7 +2613,17 @@
   }
 
   function submitHumanPlay(card, color, swapTarget) {
+    const originRect = (pendingThrowOrigin && pendingThrowOrigin.cardId === card.id)
+      ? pendingThrowOrigin.rect
+      : null;
+    pendingThrowOrigin = null;
+    const viewIdx = getViewingPlayerIndex();
     if (isOnlineMode() && socket) {
+      // Optimistic throw from clicked hand position for instant tactile feel
+      if (card && card.id > 0) {
+        optimisticPlayedIds.add(card.id);
+        animateThrowCards([card], viewIdx, originRect, true);
+      }
       socket.emit('player_action', {
         kind: 'play',
         cardId: card.id,
@@ -2368,7 +2632,7 @@
       });
       return;
     }
-    applyOfflinePlay(state.players[getViewingPlayerIndex()], card, color, swapTarget);
+    applyOfflinePlay(state.players[viewIdx], card, color, swapTarget, originRect);
   }
 
   function handleHumanDraw() {
@@ -2427,7 +2691,8 @@
     els.discardStack.innerHTML = '';
     const recent = state.discard.slice(-5);
     recent.forEach((c, idx) => {
-      const el = renderCardEl(c, 'stacked-card');
+      const el = renderCardEl(c, 'stacked-card' + (flyingHideIds.has(c.id) ? ' awaiting-land' : ''));
+      el.dataset.cardId = String(c.id);
       const isTop = idx === recent.length - 1;
       const rot = isTop ? (c.rot || -4) * 0.45 : (c.rot || (idx - 2) * 12);
       const ox = isTop ? 0 : (c.ox || 0);
@@ -2478,7 +2743,7 @@
       const btn = document.createElement('button');
       btn.className = `hand-card-btn ${ok ? 'playable' : 'unplayable'} ${c.id === lastDrawnId ? 'newly-drawn' : ''}`;
       btn.appendChild(renderCardEl(c));
-      btn.addEventListener('click', () => handleHumanCardClick(c));
+      btn.addEventListener('click', () => handleHumanCardClick(c, btn));
       els.playerHand.appendChild(btn);
     }
   }

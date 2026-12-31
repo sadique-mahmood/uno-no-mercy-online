@@ -71,6 +71,8 @@ test('discard_all with 2 matching cards wins immediately without UNO penalty', (
 
   const res = engine.applyPlayCard(s, p0, da);
   assert.equal(p0.hand.length, 0);
+  assert.equal(res.actorId, 0);
+  assert.equal(res.playedCards.length, 2);
   assert.ok(res.winner);
   assert.equal(res.winner.winner.id, 0);
 });
