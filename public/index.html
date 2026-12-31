@@ -107,7 +107,6 @@
     pointer-events: none;
     overflow: hidden;
     z-index: 90;
-    perspective: 950px;
   }
   .fly-card {
     position: fixed;
@@ -116,12 +115,11 @@
     margin: 0 !important;
     transform-origin: center center;
     will-change: transform, opacity;
-    filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.56));
-    transform-style: preserve-3d;
   }
   .fly-card.dragging {
-    filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.65));
-    z-index: 50 !important;
+    box-shadow: 0 24px 40px rgba(0, 0, 0, 0.62), 0 0 0 3px #fde047;
+    border-radius: 13px;
+    z-index: 60 !important;
   }
   .fly-card-3d {
     position: relative;
@@ -809,7 +807,6 @@
     animation: foilMove 3.1s ease-in-out infinite;
     pointer-events: none;
     z-index: 3;
-    mix-blend-mode: screen;
   }
   @keyframes foilMove {
     0%, 100% { transform: translateX(-68%) rotate(12deg); opacity: 0.35; }
@@ -1041,9 +1038,11 @@
     cursor: grab;
   }
   .hand-card-btn.playable:active { cursor: grabbing; }
-  .hand-card-btn.playable:hover {
-    transform: translateY(-24px) scale(1.09) rotate(-2deg);
-    z-index: 25;
+  @media (hover: hover) and (pointer: fine) {
+    .hand-card-btn.playable:hover {
+      transform: translateY(-20px) scale(1.06);
+      z-index: 25;
+    }
   }
   .hand-card-btn.playable .uno-card {
     box-shadow: 0 0 0 3px #fde047, 0 0 18px rgba(253, 224, 71, 0.45), 0 10px 22px rgba(0,0,0,0.58);
@@ -1054,8 +1053,10 @@
     to { box-shadow: 0 0 0 3px #fef08a, 0 0 20px rgba(253, 224, 71, 0.65), 0 10px 22px rgba(0,0,0,0.58); }
   }
   .hand-card-btn.dragging-ghost {
+    transition: none !important;
     opacity: 0.14 !important;
     transform: scale(0.92) !important;
+    pointer-events: none;
   }
   .hand-card-btn.denied-wiggle {
     animation: deniedWiggle 0.32s ease;
@@ -1812,6 +1813,7 @@
   }
 
   document.addEventListener('visibilitychange', syncBgm);
+  window.addEventListener('blur', () => { if (activeDragCleanup) activeDragCleanup(); });
 
   function playTone(freq, dur = 0.1, type = 'sine', vol = 0.12, endFreq = null) {
     if (muted) return;
@@ -1923,7 +1925,16 @@
   let pendingWildCard = null;
   let botTimer = null;
   let lastHumanViewIdx = -1;
-  let pendingThrowOrigin = null; // { cardId, rect }
+  let pendingThrowOrigin = null; // { cardId, dragState }
+  let activeDragCleanup = null;
+  const BOT_DELAY_NORMAL_MS = 1900;
+  const BOT_DELAY_FAST_MS = 1150;
+  const BOT_JITTER_NORMAL_MS = 450;
+  const BOT_JITTER_FAST_MS = 220;
+  const BOT_DRAMATIC_PAUSE_NORMAL_MS = 700;
+  const BOT_DRAMATIC_PAUSE_FAST_MS = 380;
+  const BOT_DRAW_TO_PLAY_NORMAL_MS = 950;
+  const BOT_DRAW_TO_PLAY_FAST_MS = 580;
   const flyingHideIds = new Set();
   const optimisticPlayedIds = new Set();
   const reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -2158,14 +2169,16 @@
       const p3y = startY + (endY - startY) * 0.88 - arcLift * 0.14;
 
       const startScale = isDragState
-        ? (explicitOrigin.scale || 1.12)
+        ? (explicitOrigin.scale || 1.08)
         : (isViewer ? 1.0 : 0.48);
       const startRot = isDragState
         ? (explicitOrigin.rot || 0)
         : (isViewer ? (endRot * 0.25) : (srcCx < dstCx ? -26 : srcCx > dstCx ? 26 : -16));
       const midRot1 = startRot * 0.55 + endRot * 0.45 + (i % 2 === 0 ? -7 : 7);
       const midRot2 = startRot * 0.2 + endRot * 0.8 + (i % 2 === 0 ? 4 : -4);
-      const peakScale = isDragState ? Math.max(1.16, startScale + 0.04) : (shouldFlip ? 1.2 : 1.15);
+      const s1 = isDragState ? 1.12 : (shouldFlip ? 0.92 : 1.12);
+      const s2 = isDragState ? 1.10 : (shouldFlip ? 1.18 : 1.14);
+      const s3 = isDragState ? 1.04 : 1.05;
 
       let flyerEl;
       let flipperEl = null;
@@ -2173,7 +2186,7 @@
         const pair = buildFlipCardEl(card, cardW, cardH);
         flyerEl = pair.outer;
         flipperEl = pair.flipper;
-        flipperEl.style.transform = 'rotateY(180deg)';
+        flipperEl.style.transform = 'perspective(950px) rotateY(180deg)';
       } else {
         flyerEl = renderCardEl(card, 'fly-card');
         flyerEl.style.width = `${cardW}px`;
@@ -2205,17 +2218,17 @@
         },
         {
           offset: 0.28,
-          transform: `translate3d(${p1x}px, ${p1y}px, 0) scale(${peakScale * 0.96}) rotate(${midRot1}deg)`,
+          transform: `translate3d(${p1x}px, ${p1y}px, 0) scale(${s1}) rotate(${midRot1}deg)`,
           opacity: 1
         },
         {
           offset: 0.56,
-          transform: `translate3d(${p2x}px, ${p2y}px, 0) scale(${peakScale}) rotate(${midRot2}deg)`,
+          transform: `translate3d(${p2x}px, ${p2y}px, 0) scale(${s2}) rotate(${midRot2}deg)`,
           opacity: 1
         },
         {
           offset: 0.86,
-          transform: `translate3d(${p3x}px, ${p3y}px, 0) scale(1.06) rotate(${endRot * 1.12}deg)`,
+          transform: `translate3d(${p3x}px, ${p3y}px, 0) scale(${s3}) rotate(${endRot * 1.08}deg)`,
           opacity: 1
         },
         {
@@ -2231,10 +2244,10 @@
 
       if (flipperEl) {
         flipperEl.animate([
-          { transform: 'rotateY(180deg)' },
-          { offset: 0.16, transform: 'rotateY(180deg)' },
-          { offset: 0.52, transform: 'rotateY(0deg)' },
-          { transform: 'rotateY(0deg)' }
+          { transform: 'perspective(950px) rotateY(180deg)' },
+          { offset: 0.16, transform: 'perspective(950px) rotateY(180deg)' },
+          { offset: 0.52, transform: 'perspective(950px) rotateY(0deg)' },
+          { transform: 'perspective(950px) rotateY(0deg)' }
         ], {
           duration,
           delay,
@@ -2843,7 +2856,22 @@
     render();
   }
 
-  function startOfflineTurn(isFirstTurn = false) {
+  function isDramaticPlay(card, res) {
+    if (!card) return false;
+    if (['+4', 'rev+4', '+6', '+10', 'roulette', 'discard_all', '7', '0', 'skip_all'].includes(card.value)) {
+      return true;
+    }
+    return Boolean(res && res.sfx === 'ko');
+  }
+
+  function getOfflineBotDelay(dramatic = false) {
+    const base = botSpeedFast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS;
+    const jitter = Math.floor(Math.random() * (botSpeedFast ? BOT_JITTER_FAST_MS : BOT_JITTER_NORMAL_MS));
+    const extra = dramatic ? (botSpeedFast ? BOT_DRAMATIC_PAUSE_FAST_MS : BOT_DRAMATIC_PAUSE_NORMAL_MS) : 0;
+    return base + jitter + extra;
+  }
+
+  function startOfflineTurn(isFirstTurn = false, dramatic = false) {
     if (state.gameOver) return;
     const winnerInfo = engine.checkWinner(state);
     if (winnerInfo) { finishOfflineGame(winnerInfo); return; }
@@ -2865,7 +2893,7 @@
       } else if (!canPlay) {
         setTicker(`${p.name}, খেলার মতো কার্ড নেই — ডেক থেকে টানুন!`);
       } else {
-        setTicker(`${p.name}-এর পালা! হলুদ বর্ডারযুক্ত কার্ডে ট্যাপ করুন।`);
+        setTicker(`${p.name}-এর পালা! হলুদ বর্ডারযুক্ত কার্ড ট্যাপ বা উপরে সোয়াইপ করুন।`);
       }
       const needCurtain = gameMode === 'pass'
         && state.players.filter(x => x.isHuman).length > 1
@@ -2885,7 +2913,8 @@
       busy = true;
       setTicker(`${p.name} ভাবছে…`);
       render();
-      botTimer = setTimeout(() => runOfflineBotTurn(p), botSpeedFast ? 450 : 850);
+      clearTimeout(botTimer);
+      botTimer = setTimeout(() => runOfflineBotTurn(p), getOfflineBotDelay(dramatic));
     }
   }
 
@@ -2901,7 +2930,7 @@
     if (res.sfx === 'boom' || res.sfx === 'ko') screenShake(true);
     if (res.burstColors) spawnBurst(window.innerWidth / 2, window.innerHeight / 2, res.burstColors, 24);
     if (res.winner) { finishOfflineGame(res.winner); return; }
-    startOfflineTurn();
+    startOfflineTurn(false, isDramaticPlay(card, res));
   }
 
   function applyOfflineTakePenalty(player) {
@@ -2915,7 +2944,7 @@
       spawnBurst(window.innerWidth / 2, window.innerHeight / 2, ['#ef4444', '#f97316', '#fde047'], 48);
     }
     if (res.winner) { finishOfflineGame(res.winner); return; }
-    startOfflineTurn();
+    startOfflineTurn(false, res.amt >= 4 || res.eliminated);
   }
 
   function applyOfflineDrawUntilPlayable(player, autoPlayFound = false) {
@@ -2930,18 +2959,28 @@
       spawnBurst(window.innerWidth / 2, window.innerHeight / 2, ['#ef4444', '#f97316', '#fde047'], 48);
       if (res.winner) { finishOfflineGame(res.winner); return; }
       state.currentIdx = engine.nextActiveIndex(state, state.currentIdx, 1);
-      startOfflineTurn();
+      startOfflineTurn(false, true);
       return;
     }
     if (res.found && autoPlayFound && !player.isHuman) {
-      applyOfflinePlay(player, res.found, engine.pickBestColor(player), engine.pickSwapTarget(state, player));
+      // Stage draw animation first so player watches the bot draw before it plays!
+      const foundCard = res.found;
+      setTicker(`${player.name} কার্ড টেনেছে…`);
+      render();
+      clearTimeout(botTimer);
+      const pauseMs = botSpeedFast ? BOT_DRAW_TO_PLAY_FAST_MS : BOT_DRAW_TO_PLAY_NORMAL_MS;
+      botTimer = setTimeout(() => {
+        if (state.gameOver || player.eliminated) return;
+        if (state.players[state.currentIdx]?.id !== player.id) return;
+        applyOfflinePlay(player, foundCard, engine.pickBestColor(player), engine.pickSwapTarget(state, player));
+      }, pauseMs);
     } else if (res.found && player.isHuman) {
       waitingForHuman = true;
       setTicker('ম্যাচিং কার্ড পেয়েছেন! এখন সেটি খেলুন।');
       render();
     } else {
       state.currentIdx = engine.nextActiveIndex(state, state.currentIdx, 1);
-      startOfflineTurn();
+      startOfflineTurn(false, false);
     }
   }
 
@@ -3054,144 +3093,185 @@
     applyOfflinePlay(state.players[viewIdx], card, color, swapTarget, origin);
   }
 
-  // Unified Tap + Swipe/Drag-to-Throw (Touch & Mouse Pointer Events)
+  // Unified Tap + Butter-Smooth Swipe/Drag-to-Throw (Touch & Mouse Pointer Events)
   function attachCardSwipeHandlers(btn, card, isPlayableNow) {
     let pointerId = null;
     let mode = 'idle'; // 'idle' | 'pending' | 'scroll' | 'drag'
-    let startX = 0, startY = 0, startTime = 0;
+    let startX = 0, startY = 0;
     let lastX = 0, lastY = 0, lastTime = 0;
-    let vx = 0, vy = 0;
+    let vxSmooth = 0, vySmooth = 0;
     let ghost = null;
-    let baseRect = null;
+    let cardW = 82, cardH = 122;
+    let grabOffX = 0, grabOffY = 0;
+    let startCx = 0, startCy = 0;
     let curRot = 0;
     let dropReadyNotified = false;
     let suppressClick = false;
+    let dragRaf = null;
+    let windowListenersBound = false;
+
+    const getCardSlotMetrics = () => {
+      const inner = btn.querySelector('.uno-card') || btn;
+      const r = inner.getBoundingClientRect();
+      return {
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2,
+        w: inner.offsetWidth || r.width || 82,
+        h: inner.offsetHeight || r.height || 122
+      };
+    };
+
+    const isOverDiscardRing = (clientX, clientY) => {
+      const r = els.discardRing.getBoundingClientRect();
+      return clientX >= r.left - 28 && clientX <= r.right + 28 && clientY >= r.top - 28 && clientY <= r.bottom + 28;
+    };
+
+    const unbindWindow = () => {
+      if (!windowListenersBound) return;
+      windowListenersBound = false;
+      window.removeEventListener('pointermove', onPointerMove, { passive: false });
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
 
     const cleanupDrag = () => {
+      unbindWindow();
+      if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = null; }
       if (ghost) { ghost.remove(); ghost = null; }
       btn.classList.remove('dragging-ghost');
       els.discardRing.classList.remove('drop-ready');
       pointerId = null;
       mode = 'idle';
       dropReadyNotified = false;
+      if (activeDragCleanup === cleanupDrag) activeDragCleanup = null;
     };
 
-    const isOverDiscardRing = (clientX, clientY) => {
-      const r = els.discardRing.getBoundingClientRect();
-      return clientX >= r.left - 24 && clientX <= r.right + 24 && clientY >= r.top - 24 && clientY <= r.bottom + 24;
+    const paintGhostFrame = () => {
+      dragRaf = null;
+      if (mode !== 'drag' || !ghost) return;
+      const dx = lastX - startX;
+      const dy = lastY - startY;
+      const targetRot = Math.max(-16, Math.min(16, vxSmooth * 13 + dx * 0.024));
+      curRot = curRot * 0.68 + targetRot * 0.32;
+      const x = lastX - grabOffX - cardW / 2;
+      const y = lastY - grabOffY - cardH / 2;
+      ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.08) rotate(${curRot}deg)`;
+
+      const ready = dy <= -62 || vySmooth < -0.5 || isOverDiscardRing(lastX, lastY);
+      els.discardRing.classList.toggle('drop-ready', ready);
+      if (ready && !dropReadyNotified) {
+        dropReadyNotified = true;
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+      } else if (!ready) {
+        dropReadyNotified = false;
+      }
+
+      if (Math.abs(targetRot - curRot) > 0.15) {
+        dragRaf = requestAnimationFrame(paintGhostFrame);
+      }
     };
 
-    btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      ensureAudio();
-      pointerId = e.pointerId;
-      mode = 'pending';
-      startX = lastX = e.clientX;
-      startY = lastY = e.clientY;
-      startTime = lastTime = performance.now();
-      vx = 0;
-      vy = 0;
-      curRot = 0;
-      dropReadyNotified = false;
-    });
-
-    btn.addEventListener('pointermove', (e) => {
+    const onPointerMove = (e) => {
       if (pointerId !== e.pointerId || mode === 'idle' || mode === 'scroll') return;
       const now = performance.now();
       const dt = Math.max(8, now - lastTime);
-      vx = (e.clientX - lastX) / dt;
-      vy = (e.clientY - lastY) / dt;
+      const rawVx = (e.clientX - lastX) / dt;
+      const rawVy = (e.clientY - lastY) / dt;
+      vxSmooth = vxSmooth * 0.72 + rawVx * 0.28;
+      vySmooth = vySmooth * 0.72 + rawVy * 0.28;
       lastX = e.clientX;
       lastY = e.clientY;
       lastTime = now;
 
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
+      const dx = lastX - startX;
+      const dy = lastY - startY;
 
       if (mode === 'pending') {
-        if (Math.hypot(dx, dy) < 10) return;
-        // Horizontal drag yields cleanly to .hand-platform horizontal scrolling
-        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
-          mode = 'scroll';
+        if (Math.hypot(dx, dy) < 8) return;
+        // Upward/diagonal-up pull grabs the card cleanly even on mobile
+        const wantsUp = dy < -8 && Math.abs(dy) >= Math.abs(dx) * 0.65;
+        if (!wantsUp) {
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+            mode = 'scroll';
+            unbindWindow();
+          }
           return;
         }
         // Upward drag on non-playable card gives playful denied wiggle
         if (!isPlayableNow || !waitingForHuman || busy || state.gameOver) {
-          if (dy < -16) {
-            mode = 'scroll';
-            suppressClick = true;
-            btn.classList.remove('denied-wiggle');
-            void btn.offsetWidth;
-            btn.classList.add('denied-wiggle');
-            toast('এই কার্ডটি এখন খেলা যাবে না!');
-          }
+          mode = 'scroll';
+          suppressClick = true;
+          unbindWindow();
+          btn.classList.remove('denied-wiggle');
+          void btn.offsetWidth;
+          btn.classList.add('denied-wiggle');
+          toast('এই কার্ডটি এখন খেলা যাবে না!');
           return;
         }
-        // Lock into drag-to-throw mode with floating unclipped clone
+        // Enter drag-to-throw mode with unclipped clone anchored to finger/cursor
         mode = 'drag';
-        baseRect = btn.getBoundingClientRect();
+        if (activeDragCleanup && activeDragCleanup !== cleanupDrag) activeDragCleanup();
+        activeDragCleanup = cleanupDrag;
         ghost = renderCardEl(card, 'fly-card dragging');
-        ghost.style.width = `${baseRect.width}px`;
-        ghost.style.height = `${baseRect.height}px`;
-        ghost.style.transform = `translate3d(${baseRect.left}px, ${baseRect.top}px, 0) scale(1.12)`;
+        ghost.style.width = `${cardW}px`;
+        ghost.style.height = `${cardH}px`;
+        const initX = lastX - grabOffX - cardW / 2;
+        const initY = lastY - grabOffY - cardH / 2;
+        ghost.style.transform = `translate3d(${initX}px, ${initY}px, 0) scale(1.08) rotate(0deg)`;
         els.flyLayer.appendChild(ghost);
         btn.classList.add('dragging-ghost');
-        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
-      }
-
-      if (mode === 'drag' && ghost && baseRect) {
         e.preventDefault();
-        curRot = Math.max(-22, Math.min(22, vx * 18 + dx * 0.04));
-        const x = baseRect.left + dx;
-        const y = baseRect.top + dy;
-        ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.12) rotate(${curRot}deg)`;
-
-        const ready = dy <= -68 || vy < -0.52 || isOverDiscardRing(e.clientX, e.clientY);
-        els.discardRing.classList.toggle('drop-ready', ready);
-        if (ready && !dropReadyNotified) {
-          dropReadyNotified = true;
-          try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
-        } else if (!ready) {
-          dropReadyNotified = false;
-        }
+        if (!dragRaf) dragRaf = requestAnimationFrame(paintGhostFrame);
+        return;
       }
-    });
+
+      if (mode === 'drag' && ghost) {
+        e.preventDefault();
+        if (!dragRaf) dragRaf = requestAnimationFrame(paintGhostFrame);
+      }
+    };
 
     const finishPointer = (e, cancelled) => {
       if (pointerId !== e.pointerId) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
+      const finalX = e.clientX !== undefined ? e.clientX : lastX;
+      const finalY = e.clientY !== undefined ? e.clientY : lastY;
+      const dx = finalX - startX;
+      const dy = finalY - startY;
       const totalDist = Math.hypot(dx, dy);
 
-      if (mode === 'drag' && ghost && baseRect) {
+      if (mode === 'drag' && ghost) {
         suppressClick = true;
-        const ready = !cancelled && (dy <= -68 || vy < -0.52 || isOverDiscardRing(e.clientX, e.clientY));
+        const ready = !cancelled && (dy <= -62 || vySmooth < -0.5 || isOverDiscardRing(finalX, finalY));
         const frozenRot = curRot;
         const activeGhost = ghost;
+        const dropLeft = finalX - grabOffX - cardW / 2;
+        const dropTop = finalY - grabOffY - cardH / 2;
+        const snapSlot = btn.isConnected ? getCardSlotMetrics() : { cx: startCx, cy: startCy };
+
         ghost = null;
+        unbindWindow();
+        if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = null; }
         els.discardRing.classList.remove('drop-ready');
         pointerId = null;
         mode = 'idle';
         dropReadyNotified = false;
+        if (activeDragCleanup === cleanupDrag) activeDragCleanup = null;
 
         if (ready) {
-          const dropRect = {
-            left: baseRect.left + dx,
-            top: baseRect.top + dy,
-            width: baseRect.width,
-            height: baseRect.height
-          };
+          const dropRect = { left: dropLeft, top: dropTop, width: cardW, height: cardH };
           activeGhost.remove();
           btn.classList.remove('dragging-ghost');
-          handleHumanCardClick(card, null, { rect: dropRect, rot: frozenRot, scale: 1.12 });
+          handleHumanCardClick(card, null, { rect: dropRect, rot: frozenRot, scale: 1.08 });
         } else {
-          // Smooth spring snap-back into hand slot
+          // Smooth spring snap-back directly to live hand slot
+          const targetLeft = snapSlot.cx - cardW / 2;
+          const targetTop = snapSlot.cy - cardH / 2;
           const anim = activeGhost.animate([
-            { transform: `translate3d(${baseRect.left + dx}px, ${baseRect.top + dy}px, 0) scale(1.12) rotate(${frozenRot}deg)` },
-            { transform: `translate3d(${baseRect.left}px, ${baseRect.top}px, 0) scale(1) rotate(0deg)` }
+            { transform: `translate3d(${dropLeft}px, ${dropTop}px, 0) scale(1.08) rotate(${frozenRot}deg)` },
+            { transform: `translate3d(${targetLeft}px, ${targetTop}px, 0) scale(1) rotate(0deg)` }
           ], {
             duration: 240,
-            easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+            easing: 'cubic-bezier(0.22, 1.4, 0.36, 1)',
             fill: 'forwards'
           });
           const done = () => { activeGhost.remove(); btn.classList.remove('dragging-ghost'); };
@@ -3210,8 +3290,42 @@
       }
     };
 
-    btn.addEventListener('pointerup', (e) => finishPointer(e, false));
-    btn.addEventListener('pointercancel', (e) => finishPointer(e, true));
+    const onPointerUp = (e) => finishPointer(e, false);
+    const onPointerCancel = (e) => finishPointer(e, true);
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      ensureAudio();
+      // Always clean up any previous stuck drag before starting a new one
+      if (activeDragCleanup) activeDragCleanup();
+
+      const m = getCardSlotMetrics();
+      cardW = m.w;
+      cardH = m.h;
+      startCx = m.cx;
+      startCy = m.cy;
+      // Exact clamped grab offset keeps card glued directly under finger/cursor
+      grabOffX = Math.max(-cardW * 0.45, Math.min(cardW * 0.45, e.clientX - m.cx));
+      grabOffY = Math.max(-cardH * 0.45, Math.min(cardH * 0.45, e.clientY - m.cy));
+
+      pointerId = e.pointerId;
+      mode = 'pending';
+      startX = lastX = e.clientX;
+      startY = lastY = e.clientY;
+      lastTime = performance.now();
+      vxSmooth = 0;
+      vySmooth = 0;
+      curRot = 0;
+      dropReadyNotified = false;
+      suppressClick = false;
+
+      if (!windowListenersBound) {
+        windowListenersBound = true;
+        window.addEventListener('pointermove', onPointerMove, { passive: false });
+        window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('pointercancel', onPointerCancel);
+      }
+    });
 
     // Keyboard / fallback click support (Enter/Space)
     btn.addEventListener('click', (e) => {
@@ -3325,6 +3439,7 @@
     els.unoBtn.classList.toggle('glow', hCount === 2 && isMyTurn && !viewer.unoSaid);
     els.unoBtn.disabled = viewer.eliminated || state.gameOver;
 
+    if (activeDragCleanup) activeDragCleanup();
     const sortedHand = [...viewer.hand].sort(engine.compareCards);
     els.playerHand.innerHTML = '';
     for (const c of sortedHand) {

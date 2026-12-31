@@ -14,8 +14,14 @@ const LOBBY_DISCONNECT_GRACE_MS = 15000;
 const TURN_BOT_GRACE_MS = 10000;
 const EMPTY_ROOM_CLEANUP_MS = 60000;
 const TURN_TIMEOUT_MS = 45000;
-const BOT_DELAY_NORMAL_MS = 850;
-const BOT_DELAY_FAST_MS = 450;
+const BOT_DELAY_NORMAL_MS = 1900;
+const BOT_DELAY_FAST_MS = 1150;
+const BOT_JITTER_NORMAL_MS = 450;
+const BOT_JITTER_FAST_MS = 220;
+const BOT_DRAMATIC_PAUSE_NORMAL_MS = 700;
+const BOT_DRAMATIC_PAUSE_FAST_MS = 380;
+const BOT_DRAW_TO_PLAY_NORMAL_MS = 950;
+const BOT_DRAW_TO_PLAY_FAST_MS = 580;
 
 const allowedOrigins = process.env.ALLOWED_ORIGIN
   ? process.env.ALLOWED_ORIGIN.split(',').map(s => s.trim()).filter(Boolean)
@@ -239,16 +245,33 @@ function scheduleTurnTimeout(room, player) {
   }, TURN_TIMEOUT_MS);
 }
 
+function isDramaticPlay(card, res) {
+  if (!card) return false;
+  if (['+4', 'rev+4', '+6', '+10', 'roulette', 'discard_all', '7', '0', 'skip_all'].includes(card.value)) {
+    return true;
+  }
+  return Boolean(res && res.sfx === 'ko');
+}
+
+function getBotDelay(room, dramatic = false) {
+  const fast = Boolean(room.botSpeedFast);
+  const base = fast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS;
+  const jitter = Math.floor(Math.random() * (fast ? BOT_JITTER_FAST_MS : BOT_JITTER_NORMAL_MS));
+  const extra = dramatic ? (fast ? BOT_DRAMATIC_PAUSE_FAST_MS : BOT_DRAMATIC_PAUSE_NORMAL_MS) : 0;
+  return base + jitter + extra;
+}
+
 function advanceAndEmitTurn(room, eventOpts = {}) {
+  const { dramatic = false, ...emitOpts } = eventOpts;
   if (room.gameOver) {
-    emitGameState(room, eventOpts);
+    emitGameState(room, emitOpts);
     return;
   }
   const winnerInfo = engine.checkWinner(room);
   if (winnerInfo) {
     finishGame(room, winnerInfo);
-    const toasts = [...(eventOpts.toasts || []), { text: `🏆 ${winnerInfo.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
-    emitGameState(room, { ...eventOpts, toasts, sfx: 'win' });
+    const toasts = [...(emitOpts.toasts || []), { text: `🏆 ${winnerInfo.winner.name} চ্যাম্পিয়ন!`, isDanger: false }];
+    emitGameState(room, { ...emitOpts, toasts, sfx: 'win' });
     return;
   }
 
@@ -261,18 +284,18 @@ function advanceAndEmitTurn(room, eventOpts = {}) {
   const nextPlayer = room.players[room.currentIdx];
 
   if (nextPlayer.isHuman && !nextPlayer.disconnected) {
-    if (!eventOpts.keepTicker) setHumanTurnTicker(room, nextPlayer);
+    if (!emitOpts.keepTicker) setHumanTurnTicker(room, nextPlayer);
     scheduleTurnTimeout(room, nextPlayer);
-    emitGameState(room, eventOpts);
+    emitGameState(room, emitOpts);
   } else {
     room.turnDeadline = null;
-    if (!eventOpts.toasts || !eventOpts.toasts.length) {
+    if (!emitOpts.toasts || !emitOpts.toasts.length) {
       room.ticker = `${nextPlayer.name} ভাবছে…`;
     }
     const delay = nextPlayer.disconnected
       ? TURN_BOT_GRACE_MS
-      : (room.botSpeedFast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS);
-    emitGameState(room, eventOpts);
+      : getBotDelay(room, dramatic);
+    emitGameState(room, emitOpts);
     scheduleBotMove(room, nextPlayer, delay);
   }
 }
@@ -286,7 +309,7 @@ function handleTakePenalty(room, player) {
     emitGameState(room, { toasts, sfx: 'win', lastDraw });
     return;
   }
-  advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
+  advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw, dramatic: res.amt >= 4 || res.eliminated });
 }
 
 function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
@@ -303,7 +326,7 @@ function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
 
   if (res.eliminated) {
     room.currentIdx = engine.nextActiveIndex(room, room.currentIdx, 1);
-    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
+    advanceAndEmitTurn(room, { toasts: res.toasts, sfx: res.sfx, lastDraw, dramatic: true });
     return;
   }
 
@@ -312,14 +335,24 @@ function handleDrawUntilPlayable(room, player, autoPlayIfBot = true) {
     : null;
 
   if (res.found && (!player.isHuman || player.disconnected) && autoPlayIfBot) {
-    handlePlayCard(
-      room,
-      player,
-      res.found,
-      engine.pickBestColor(player),
-      engine.pickSwapTarget(room, player),
-      res.toasts
-    );
+    // Stage draw animation first so players actually see the bot draw before throwing!
+    const foundCard = res.found;
+    room.ticker = `${player.name} কার্ড টেনেছে…`;
+    emitGameState(room, { toasts: res.toasts, sfx: res.sfx, lastDraw });
+    clearTimeout(room.botTimer);
+    const drawToPlayDelay = room.botSpeedFast ? BOT_DRAW_TO_PLAY_FAST_MS : BOT_DRAW_TO_PLAY_NORMAL_MS;
+    room.botTimer = setTimeout(() => {
+      if (room.gameOver || !room.started || player.eliminated) return;
+      if (room.players[room.currentIdx]?.id !== player.id) return;
+      handlePlayCard(
+        room,
+        player,
+        foundCard,
+        engine.pickBestColor(player),
+        engine.pickSwapTarget(room, player),
+        []
+      );
+    }, drawToPlayDelay);
   } else if (res.found && player.isHuman && !player.disconnected) {
     room.ticker = `${player.name} ম্যাচিং কার্ড পেয়েছেন — এখন খেলুন!`;
     scheduleTurnTimeout(room, player);
@@ -349,6 +382,7 @@ function handlePlayCard(room, player, card, chosenColor = null, swapTarget = nul
     sfx: res.sfx,
     burstColors: res.burstColors,
     lastPlay,
+    dramatic: isDramaticPlay(card, res),
     keepTicker: Boolean(res.toasts.length)
   });
 }
@@ -743,7 +777,7 @@ io.on('connection', (socket) => {
         emitGameState(room, { toasts: [{ text: msg, isDanger: true }] });
         if (room.currentIdx === p.id && !room.gameOver) {
           clearTimeout(room.turnTimer);
-          scheduleBotMove(room, p, room.botSpeedFast ? BOT_DELAY_FAST_MS : BOT_DELAY_NORMAL_MS);
+          scheduleBotMove(room, p, getBotDelay(room, false));
         }
       }
     } else {

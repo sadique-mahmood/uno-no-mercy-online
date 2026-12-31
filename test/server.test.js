@@ -229,4 +229,29 @@ test('server integration: health privacy, anti-cheat masking, bot names, reconne
   await afterGuestLeave.emit('rejoin_room', { code: roomCode, token: guestSession.token });
   await new Promise(r => setTimeout(r, 80));
   assert.equal(rooms.get(roomCode).members.length, 3); // old guest token no longer valid
+
+  // 12. Verify calm bot pacing: bot must NOT act instantaneously (<1.7s) after host moves
+  const r2 = rooms.get(roomCode);
+  r2.currentIdx = 0;
+  r2.discard.push({ id: 9999, color: 'red', value: '5', rot: 0, ox: 0, oy: 0 });
+  r2.currentColor = 'red';
+  r2.pendingDraw = 0;
+  r2.minStackVal = 0;
+  r2.players[0].hand = [
+    { id: 9998, color: 'red', value: '6', rot: 0, ox: 0, oy: 0 },
+    { id: 9997, color: 'blue', value: '2', rot: 0, ox: 0, oy: 0 }
+  ];
+  r2.players[0].unoSaid = true;
+
+  const t0 = Date.now();
+  const hostPlayAckP = hostReloaded.once('game_state');
+  await hostReloaded.emit('player_action', { kind: 'play', cardId: 9998 });
+  const afterHostPlay = await hostPlayAckP;
+  assert.equal(afterHostPlay.currentIdx, 1); // Bot seat 1 is now thinking
+
+  // Next game_state comes when bot 1 takes its turn
+  const botTurnState = await hostReloaded.once('game_state', 5000);
+  const botElapsedMs = Date.now() - t0;
+  assert.ok(botElapsedMs >= 1700, `Expected calm bot delay >= 1700ms, got ${botElapsedMs}ms`);
+  assert.ok(botTurnState);
 });
