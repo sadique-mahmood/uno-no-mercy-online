@@ -6,14 +6,17 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const engine = require('./public/game-engine');
+const firebaseStore = require('./firebase-store');
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = (process.env.K_SERVICE || process.env.RENDER) ? '0.0.0.0' : '127.0.0.1';
 const MAX_ROOMS = 500;
 const MAX_NAME_LEN = 14;
 const LOBBY_DISCONNECT_GRACE_MS = 15000;
 const TURN_BOT_GRACE_MS = 10000;
 const EMPTY_ROOM_CLEANUP_MS = 60000;
 const TURN_TIMEOUT_MS = 45000;
+const SOLO_REPORT_COOLDOWN_MS = 15000;
 const BOT_DELAY_NORMAL_MS = 1900;
 const BOT_DELAY_FAST_MS = 1150;
 const BOT_JITTER_NORMAL_MS = 450;
@@ -29,6 +32,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGIN
 
 const app = express();
 app.disable('x-powered-by');
+app.use(express.json({ limit: '16kb' }));
 const server = http.createServer(app);
 const io = new Server(server, {
   ...(allowedOrigins ? { cors: { origin: allowedOrigins, methods: ['GET', 'POST'] } } : {}),
@@ -36,13 +40,120 @@ const io = new Server(server, {
   pingInterval: 10000
 });
 
-// Serve static frontend (index.html, game-engine.js)
+// Serve static frontend (index.html, game-engine.js, auth-client.js)
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Track per-user solo match report cooldown to prevent spam
+const lastSoloReportByUid = new Map();
+
+function extractBearerToken(req) {
+  const hdr = req.headers.authorization || '';
+  if (!hdr.startsWith('Bearer ')) return '';
+  return hdr.slice(7).trim();
+}
+
+async function requireAuth(req, res, next) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const user = await firebaseStore.verifyIdToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'Invalid or expired auth token' });
+    return;
+  }
+  req.user = user;
+  next();
+}
 
 function logEvent(tag, msg) {
   const ts = new Date().toISOString();
   console.log(`[${ts}] [${tag}] ${msg}`);
 }
+
+// Public Firebase Web SDK configuration (non-secret client config)
+app.get('/firebase-config.json', (_req, res) => {
+  const cfg = firebaseStore.loadPublicConfig();
+  if (!cfg || !cfg.projectId) {
+    res.status(404).json({ error: 'Auth configuration unavailable' });
+    return;
+  }
+  res.json(cfg);
+});
+
+// Ensure authenticated player profile exists in Firestore and return it
+app.post('/api/profile/sync', requireAuth, async (req, res) => {
+  try {
+    const profile = await firebaseStore.ensureProfile(req.user, req.body && req.body.displayName);
+    if (!profile) {
+      res.status(503).json({ error: 'Database unavailable' });
+      return;
+    }
+    res.json({ profile });
+  } catch (err) {
+    logEvent('PROFILE_ERR', err && err.message ? err.message : String(err));
+    res.status(500).json({ error: 'Failed to sync profile' });
+  }
+});
+
+// Update authenticated player display name and keep leaderboard synced
+app.post('/api/profile/name', requireAuth, async (req, res) => {
+  try {
+    const rawName = req.body && req.body.displayName;
+    if (typeof rawName !== 'string' || !rawName.trim()) {
+      res.status(400).json({ error: 'Display name required' });
+      return;
+    }
+    const profile = await firebaseStore.updateProfileName(req.user, rawName);
+    if (!profile) {
+      res.status(503).json({ error: 'Database unavailable' });
+      return;
+    }
+    res.json({ profile });
+  } catch (err) {
+    logEvent('PROFILE_ERR', err && err.message ? err.message : String(err));
+    res.status(500).json({ error: 'Failed to update display name' });
+  }
+});
+
+// Record a completed solo match (authenticated, rate-limited, server-calculated XP)
+app.post('/api/match/solo', requireAuth, async (req, res) => {
+  const uid = req.user.uid;
+  const now = Date.now();
+  // Prune stale cooldown entries to keep map bounded
+  if (lastSoloReportByUid.size > 500) {
+    for (const [k, ts] of lastSoloReportByUid.entries()) {
+      if (now - ts >= SOLO_REPORT_COOLDOWN_MS) lastSoloReportByUid.delete(k);
+    }
+  }
+  const prev = lastSoloReportByUid.get(uid) || 0;
+  if (now - prev < SOLO_REPORT_COOLDOWN_MS) {
+    res.status(429).json({ error: 'Please wait before recording another solo match' });
+    return;
+  }
+  lastSoloReportByUid.set(uid, now);
+  try {
+    const body = req.body || {};
+    const saved = await firebaseStore.recordMatchResult({
+      userInfo: req.user,
+      mode: 'solo',
+      roomCode: '',
+      won: Boolean(body.won),
+      eliminated: Boolean(body.eliminated),
+      playerCount: Math.min(4, Math.max(2, Number(body.playerCount) || 4)),
+      winnerName: typeof body.winnerName === 'string' ? body.winnerName : ''
+    });
+    if (!saved) {
+      res.status(503).json({ error: 'Database unavailable' });
+      return;
+    }
+    res.json(saved);
+  } catch (err) {
+    logEvent('SOLO_SAVE_ERR', err && err.message ? err.message : String(err));
+    res.status(500).json({ error: 'Failed to record solo match' });
+  }
+});
 
 // Health check: aggregate metrics only — never leak active room codes!
 app.get('/health', (_req, res) => {
@@ -221,6 +332,39 @@ function finishGame(room, winnerInfo) {
   room.winnerDesc = winnerInfo.desc;
   room.ticker = winnerInfo.desc;
   logEvent('WIN', `room=${room.code} winner="${winnerInfo.winner.name}"`);
+
+  // Persist authoritative stats for signed-in human players (once per match)
+  if (!room.statsRecorded && firebaseStore.isEnabled()) {
+    room.statsRecorded = true;
+    const winnerId = winnerInfo.winner.id;
+    const winnerName = winnerInfo.winner.name;
+    const playerCount = room.players.length;
+    for (const p of room.players) {
+      if (!p.isHuman || !p.userInfo || !p.userInfo.uid) continue;
+      const targetSocketId = p.socketId;
+      const won = p.id === winnerId;
+      const eliminated = Boolean(p.eliminated);
+      firebaseStore.recordMatchResult({
+        userInfo: p.userInfo,
+        mode: 'online',
+        roomCode: room.code,
+        won,
+        eliminated,
+        playerCount,
+        winnerName
+      }).then((saved) => {
+        if (saved && targetSocketId) {
+          io.to(targetSocketId).emit('progress_saved', {
+            ...saved,
+            won
+          });
+        }
+      }).catch((err) => {
+        logEvent('STATS_ERR', `room=${room.code} uid=${p.userInfo.uid} err=${err && err.message ? err.message : err}`);
+      });
+    }
+  }
+
   return {
     title: winnerInfo.title,
     desc: winnerInfo.desc
@@ -436,6 +580,7 @@ function startRoomMatch(room) {
     id: idx,
     socketId: m.isBot ? null : m.socketId,
     token: m.isBot ? null : m.token,
+    userInfo: m.isBot ? null : (m.userInfo || null),
     name: m.name,
     avatar: m.isBot ? '🤖' : engine.AVATARS[idx % engine.AVATARS.length],
     isHuman: !m.isBot,
@@ -450,6 +595,7 @@ function startRoomMatch(room) {
       id: 1,
       socketId: null,
       token: null,
+      userInfo: null,
       name: engine.pickUniqueBotName(players.map(p => p.name)),
       avatar: '🤖',
       isHuman: false,
@@ -461,6 +607,7 @@ function startRoomMatch(room) {
   }
 
   room.started = true;
+  room.statsRecorded = false;
   engine.initMatch(room, players);
 
   logEvent('START', `room=${room.code} players=[${room.players.map(p => p.name).join(', ')}]`);
@@ -481,13 +628,50 @@ io.on('connection', (socket) => {
   }
 
   logEvent('CONNECT', `socket=${socket.id} online=${io.engine.clientsCount}`);
+  socket.data.authUser = null;
 
-  socket.on('host_room', (payload = {}) => {
+  function applyAuthUserToCurrentRoom(userInfo) {
+    if (!joinedRoomCode) return;
+    const room = rooms.get(joinedRoomCode);
+    if (!room) return;
+    const member = room.members.find(m => !m.isBot && m.socketId === socket.id);
+    if (member) member.userInfo = userInfo || null;
+    const player = room.players.find(p => p.isHuman && p.socketId === socket.id);
+    if (player) player.userInfo = userInfo || null;
+  }
+
+  async function resolveAuthToken(rawToken) {
+    if (!rawToken || typeof rawToken !== 'string') return socket.data.authUser || null;
+    const verified = await firebaseStore.verifyIdToken(rawToken);
+    if (verified) {
+      socket.data.authUser = verified;
+      return verified;
+    }
+    return socket.data.authUser || null;
+  }
+
+  socket.on('auth_sync', async (payload = {}) => {
+    if (!allowEvent('auth_sync', 300)) return;
+    const rawToken = payload && typeof payload.idToken === 'string' ? payload.idToken : '';
+    if (!rawToken) {
+      socket.data.authUser = null;
+      applyAuthUserToCurrentRoom(null);
+      return;
+    }
+    const verified = await firebaseStore.verifyIdToken(rawToken);
+    socket.data.authUser = verified || null;
+    applyAuthUserToCurrentRoom(socket.data.authUser);
+  });
+
+  socket.on('host_room', async (payload = {}) => {
     if (!allowEvent('host_room', 500)) return;
     if (rooms.size >= MAX_ROOMS) {
       socket.emit('room_error', 'সার্ভার এখন পূর্ণ — একটু পর আবার চেষ্টা করুন।');
       return;
     }
+    const userInfo = payload && payload.idToken
+      ? await resolveAuthToken(payload.idToken)
+      : (socket.data.authUser || null);
     if (joinedRoomCode) leaveCurrentRoom(true);
     const code = generateRoomCode();
     if (!code) {
@@ -500,7 +684,7 @@ io.on('connection', (socket) => {
       code,
       hostSocketId: socket.id,
       botSpeedFast: false,
-      members: [{ socketId: socket.id, token, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null }],
+      members: [{ socketId: socket.id, token, userInfo, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null }],
       players: [],
       deck: [],
       discard: [],
@@ -511,6 +695,7 @@ io.on('connection', (socket) => {
       minStackVal: 0,
       started: false,
       gameOver: false,
+      statsRecorded: false,
       ticker: '',
       winnerTitle: '',
       winnerDesc: '',
@@ -523,12 +708,12 @@ io.on('connection', (socket) => {
     rooms.set(code, room);
     joinedRoomCode = code;
     socket.join(code);
-    logEvent('HOST', `room=${code} host="${cleanName}"`);
+    logEvent('HOST', `room=${code} host="${cleanName}" auth=${userInfo ? 'yes' : 'guest'}`);
     socket.emit('session_token', { roomCode: code, token, name: cleanName });
     emitLobby(room);
   });
 
-  socket.on('join_room', (payload = {}) => {
+  socket.on('join_room', async (payload = {}) => {
     if (!allowEvent('join_room', 300)) return;
     const cleanCode = String((payload && payload.code) || '').trim();
     if (!/^\d{4}$/.test(cleanCode)) {
@@ -548,21 +733,24 @@ io.on('connection', (socket) => {
       socket.emit('room_error', 'রুমটি পূর্ণ (সর্বোচ্চ ৪ জন)।');
       return;
     }
+    const userInfo = payload && payload.idToken
+      ? await resolveAuthToken(payload.idToken)
+      : (socket.data.authUser || null);
     if (joinedRoomCode) leaveCurrentRoom(true);
     const cleanName = sanitizeName(payload && payload.name, 'বন্ধু');
     const token = generateToken();
-    room.members.push({ socketId: socket.id, token, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null });
+    room.members.push({ socketId: socket.id, token, userInfo, name: cleanName, isBot: false, disconnected: false, disconnectTimer: null });
     joinedRoomCode = cleanCode;
     socket.join(cleanCode);
     clearTimeout(room.cleanupTimer);
     room.cleanupTimer = null;
     ensureRoomHost(room);
-    logEvent('JOIN', `room=${cleanCode} player="${cleanName}" members=${room.members.length}`);
+    logEvent('JOIN', `room=${cleanCode} player="${cleanName}" auth=${userInfo ? 'yes' : 'guest'} members=${room.members.length}`);
     socket.emit('session_token', { roomCode: cleanCode, token, name: cleanName });
     emitLobby(room);
   });
 
-  socket.on('rejoin_room', (payload = {}) => {
+  socket.on('rejoin_room', async (payload = {}) => {
     if (!allowEvent('rejoin_room', 300)) return;
     const cleanCode = String((payload && payload.code) || '').trim();
     const token = typeof payload?.token === 'string' ? payload.token : '';
@@ -581,6 +769,10 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const userInfo = payload && payload.idToken
+      ? await resolveAuthToken(payload.idToken)
+      : (socket.data.authUser || member.userInfo || null);
+
     if (joinedRoomCode && joinedRoomCode !== cleanCode) leaveCurrentRoom(true);
 
     // Transfer host ownership if this rejoining member was the previous host
@@ -591,6 +783,7 @@ io.on('connection', (socket) => {
     }
     member.socketId = socket.id;
     member.disconnected = false;
+    if (userInfo) member.userInfo = userInfo;
     if (wasHost) room.hostSocketId = socket.id;
     clearTimeout(room.cleanupTimer);
     room.cleanupTimer = null;
@@ -603,6 +796,7 @@ io.on('connection', (socket) => {
     if (player) {
       player.socketId = socket.id;
       player.disconnected = false;
+      if (userInfo) player.userInfo = userInfo;
     }
 
     logEvent('REJOIN', `room=${cleanCode} player="${member.name}" started=${room.started}`);
@@ -832,7 +1026,8 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 if (require.main === module) {
-  server.listen(PORT, () => {
+  firebaseStore.initFirebaseAdmin();
+  server.listen(PORT, HOST, () => {
     console.log(`UNO No Mercy server running on http://localhost:${PORT}`);
   });
 }

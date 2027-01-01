@@ -1,0 +1,206 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated player profile and lifetime UNO No Mercy statistics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in rooms and leaderboard (1-14 chars, non-whitespace).",
+          "maxLength": 14
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile photo URL from Google Sign-In (immutable by client).",
+          "maxLength": 500
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed matches."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total matches won."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total matches lost."
+        },
+        "eliminations": {
+          "type": "integer",
+          "description": "Times eliminated via the 25-card mercy rule."
+        },
+        "winStreak": {
+          "type": "integer",
+          "description": "Current consecutive win streak."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest consecutive win streak achieved."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total accumulated experience points."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Computed player level derived from XP."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server Timestamp of last profile or stats update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "gamesPlayed",
+        "wins",
+        "losses",
+        "eliminations",
+        "winStreak",
+        "bestStreak",
+        "xp",
+        "level",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "Publicly visible ranking summary for signed-in players (no email or PII). Server-owned writes only.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Player UID.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name (1-14 chars).",
+          "maxLength": 14
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL.",
+          "maxLength": 500
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total games played."
+        },
+        "winStreak": {
+          "type": "integer",
+          "description": "Current win streak."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total XP used for leaderboard ordering."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current player level."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server Timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "wins",
+        "gamesPlayed",
+        "winStreak",
+        "xp",
+        "level",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "Match Record",
+      "description": "Completed match summary owned by a single player. Server-owned writes only.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Player UID who played this match.",
+          "maxLength": 128
+        },
+        "mode": {
+          "type": "string",
+          "description": "Game mode: online or solo.",
+          "enum": ["online", "solo"]
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "4-digit online room code, or empty for solo.",
+          "maxLength": 8
+        },
+        "won": {
+          "type": "boolean",
+          "description": "Whether the player won the match."
+        },
+        "eliminated": {
+          "type": "boolean",
+          "description": "Whether the player was eliminated by the mercy rule."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Number of players in the match (2-4)."
+        },
+        "xpEarned": {
+          "type": "integer",
+          "description": "XP awarded for this match."
+        },
+        "winnerName": {
+          "type": "string",
+          "description": "Name of the match winner (1-14 chars).",
+          "maxLength": 14
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server Timestamp of match completion."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "roomCode",
+        "won",
+        "eliminated",
+        "playerCount",
+        "xpEarned",
+        "winnerName",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": {
+      "schema": "UserProfile",
+      "description": "Per-user profile and game statistics; server-provisioned and stats server-authoritative."
+    },
+    "/leaderboard/{uid}": {
+      "schema": "LeaderboardEntry",
+      "description": "Ranking summary readable by signed-in players (limit <= 50); written exclusively by server."
+    },
+    "/matches/{matchId}": {
+      "schema": "MatchRecord",
+      "description": "Per-player recent match history; written exclusively by server."
+    }
+  }
+}

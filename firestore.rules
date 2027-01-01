@@ -1,0 +1,130 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   Collection /profiles/{uid} (ID: Firebase Auth UID) ->
+//     ownerId: string (required, immutable, == uid, size <= 128)
+//     displayName: string (required, 1 <= size <= 14, non-whitespace, no control chars)
+//     photoURL: string (optional, immutable by client, size <= 500, empty or https://)
+//     gamesPlayed: int (required, server-owned, >= 0)
+//     wins: int (required, server-owned, >= 0)
+//     losses: int (required, server-owned, >= 0)
+//     eliminations: int (required, server-owned, >= 0)
+//     winStreak: int (required, server-owned, >= 0)
+//     bestStreak: int (required, server-owned, >= 0)
+//     xp: int (required, server-owned, >= 0)
+//     level: int (required, server-owned, >= 1)
+//     updatedAt: timestamp (required, == request.time on client write)
+//   Collection /leaderboard/{uid} (ID: Firebase Auth UID, PII-free) ->
+//     uid, displayName, photoURL, wins, gamesPlayed, winStreak, xp, level, updatedAt
+//   Collection /matches/{matchId} (ID: auto-generated) ->
+//     ownerId, mode, roomCode, won, eliminated, playerCount, xpEarned, winnerName, createdAt
+//
+// Access Matrix:
+//   /profiles/{uid}:
+//     get: owner only (request.auth.uid == uid)
+//     list: denied (prevent profile enumeration)
+//     create: denied (server Admin SDK provisions profiles via /api/profile/sync)
+//     update: owner only -> mutable fields: displayName, updatedAt (stats and photoURL immutable)
+//     delete: denied (server-managed)
+//   /leaderboard/{uid}:
+//     get: any authenticated user (PII-free summary)
+//     list: any authenticated user with request.query.limit <= 50 (prevents unbounded scrape)
+//     create, update, delete: denied (server Admin SDK only)
+//   /matches/{matchId}:
+//     get, list: owner only (resource.data.get('ownerId', '') == request.auth.uid)
+//     create, update, delete: denied (server Admin SDK only)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url == '' || url.matches('^https://.*'));
+    }
+
+    function isValidDisplayName(name) {
+      return name is string
+        && name.size() >= 1
+        && name.size() <= 14
+        && name.matches('^[^\\x00-\\x1f\\x7f]*\\S[^\\x00-\\x1f\\x7f]*$');
+    }
+
+    function isValidProfileSchema(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'displayName', 'gamesPlayed', 'wins', 'losses',
+          'eliminations', 'winStreak', 'bestStreak', 'xp', 'level', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'displayName', 'photoURL', 'gamesPlayed', 'wins', 'losses',
+          'eliminations', 'winStreak', 'bestStreak', 'xp', 'level', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && isValidDisplayName(data.displayName)
+        && isValidPhotoUrl(data.get('photoURL', ''))
+        && data.gamesPlayed is int && data.gamesPlayed >= 0
+        && data.wins is int && data.wins >= 0
+        && data.losses is int && data.losses >= 0
+        && data.eliminations is int && data.eliminations >= 0
+        && data.winStreak is int && data.winStreak >= 0
+        && data.bestStreak is int && data.bestStreak >= 0
+        && data.xp is int && data.xp >= 0
+        && data.level is int && data.level >= 1
+        && data.updatedAt is timestamp;
+    }
+
+    match /profiles/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if false;
+      allow update: if isOwner(uid)
+        && isValidProfileSchema(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'ownerId', 'photoURL', 'gamesPlayed', 'wins', 'losses',
+          'eliminations', 'winStreak', 'bestStreak', 'xp', 'level'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /leaderboard/{uid} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && request.query.limit <= 50;
+      allow create, update, delete: if false;
+    }
+
+    match /matches/{matchId} {
+      allow get, list: if isAuthenticated()
+        && resource.data.get('ownerId', '') == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

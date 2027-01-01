@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23b91c1c'/%3E%3Cellipse cx='32' cy='32' rx='24' ry='18' transform='rotate(-25 32 32)' fill='%23fde047' stroke='%23fff' stroke-width='3'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='900' fill='%23991b1b'%3EUNO%3C/text%3E%3C/svg%3E">
 <script src="/socket.io/socket.io.js"></script>
 <script src="game-engine.js"></script>
+<script type="module" src="/auth-client.js"></script>
 <style>
   :root {
     --red: #f43f5e;
@@ -1563,6 +1564,258 @@
     .avatar-inner { font-size: 16px; }
     .opp-name-tag { font-size: 9.5px; max-width: 72px; }
   }
+
+  /* Account, Profile & Leaderboard UI */
+  .menu-divider {
+    height: 1px;
+    background: rgba(148,163,184,0.2);
+    margin: 4px 2px;
+  }
+  .menu-item.auth-accent {
+    background: linear-gradient(135deg, rgba(250,204,21,0.16), rgba(249,115,22,0.16));
+    border: 1px solid rgba(250,204,21,0.35);
+    color: #fef08a;
+  }
+  .lobby-account-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(148,163,184,0.24);
+    border-radius: 14px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    text-align: left;
+  }
+  .acct-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .acct-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid rgba(250,204,21,0.55);
+    background: #1e293b;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+  }
+  .acct-meta {
+    min-width: 0;
+  }
+  .acct-name {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .acct-sub {
+    font-size: 10.5px;
+    color: #94a3b8;
+    font-weight: 600;
+  }
+  .acct-actions {
+    display: flex;
+    gap: 5px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .google-btn {
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 6px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .google-btn:active { transform: scale(0.97); }
+  .google-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .auth-err-banner {
+    display: none;
+    background: rgba(127,29,29,0.55);
+    border: 1px solid rgba(239,68,68,0.65);
+    color: #fecaca;
+    font-size: 11.5px;
+    line-height: 1.45;
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    text-align: center;
+  }
+  .auth-err-banner.open { display: block; }
+  .auth-err-banner a {
+    color: #fef08a;
+    font-weight: 800;
+    text-decoration: underline;
+    display: inline-block;
+    margin-top: 4px;
+  }
+  .profile-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    margin-bottom: 12px;
+  }
+  .profile-avatar-lg {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid #facc15;
+    background: #1e293b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    flex-shrink: 0;
+  }
+  .xp-bar-wrap {
+    background: rgba(15,23,42,0.8);
+    border: 1px solid rgba(148,163,184,0.22);
+    border-radius: 999px;
+    height: 10px;
+    overflow: hidden;
+    margin: 6px 0 4px;
+  }
+  .xp-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #facc15, #f97316, #ef4444);
+    transition: width 0.35s ease;
+  }
+  .profile-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .stat-card {
+    background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 12px;
+    padding: 9px 10px;
+    text-align: center;
+  }
+  .stat-val {
+    font-size: 19px;
+    font-weight: 900;
+    color: #fef08a;
+    line-height: 1.15;
+  }
+  .stat-lbl {
+    font-size: 10.5px;
+    color: #94a3b8;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+  .match-history-list, .lb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    margin-bottom: 12px;
+    text-align: left;
+  }
+  .match-row, .lb-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(15,23,42,0.68);
+    border: 1px solid rgba(148,163,184,0.18);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+  .lb-row.me {
+    border-color: rgba(250,204,21,0.6);
+    background: rgba(250,204,21,0.1);
+  }
+  .lb-rank {
+    width: 24px;
+    text-align: center;
+    font-weight: 900;
+    color: #cbd5e1;
+    flex-shrink: 0;
+  }
+  .lb-player {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+  }
+  .lb-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #1e293b;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .lb-name {
+    font-weight: 700;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lb-stats {
+    text-align: right;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: #94a3b8;
+  }
+  .lb-stats strong {
+    color: #fef08a;
+    font-size: 12px;
+  }
+  .xp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(250,204,21,0.16);
+    border: 1px solid rgba(250,204,21,0.45);
+    color: #fef08a;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 800;
+    margin: 0 auto 12px;
+  }
+  .empty-note {
+    text-align: center;
+    font-size: 12px;
+    color: #94a3b8;
+    padding: 16px 8px;
+    background: rgba(15,23,42,0.45);
+    border-radius: 10px;
+  }
 </style>
 </head>
 <body>
@@ -1583,6 +1836,11 @@
     <div class="hud-right">
       <button class="menu-fab" id="menu-fab" aria-label="মেনু">☰</button>
       <div class="menu-popover" id="menu-popover">
+        <button class="menu-item auth-accent" id="auth-signin-btn">🔑 Google দিয়ে সাইন-ইন</button>
+        <button class="menu-item auth-accent" id="profile-btn" style="display:none;">👤 প্রোফাইল ও স্ট্যাটস</button>
+        <button class="menu-item" id="leaderboard-btn">🏆 লিডারবোর্ড</button>
+        <button class="menu-item" id="auth-signout-btn" style="display:none;">🚪 সাইন-আউট</button>
+        <div class="menu-divider"></div>
         <button class="menu-item" id="lobby-btn">🏠 লবি / মোড</button>
         <button class="menu-item" id="speed-btn">⚡ বট স্পিড: নরমাল</button>
         <button class="menu-item has-sub" id="rules-btn" aria-expanded="false">
@@ -1675,6 +1933,20 @@
   <div class="modal">
     <h2>🔥 UNO No Mercy Arena</h2>
     <p>আলাদা ফোনে/কম্পিউটারে রুম কোড দিয়ে সরাসরি খেলুন, অথবা পাস & প্লে / সোলো মোড বেছে নিন!</p>
+
+    <div class="lobby-account-bar" id="lobby-account-bar">
+      <div class="acct-left">
+        <div class="acct-avatar" id="lobby-acct-avatar">🎮</div>
+        <div class="acct-meta">
+          <div class="acct-name" id="lobby-acct-name">গেস্ট মোড</div>
+          <div class="acct-sub" id="lobby-acct-sub">প্রোগ্রেস সেভ করতে সাইন-ইন করুন</div>
+        </div>
+      </div>
+      <div class="acct-actions" id="lobby-acct-actions">
+        <button class="google-btn" id="lobby-signin-btn">G Google সাইন-ইন</button>
+      </div>
+    </div>
+    <div class="auth-err-banner" id="auth-err-banner"></div>
 
     <div class="mode-tabs">
       <button class="mode-tab active" data-tab="room">🌐 অনলাইন রুম</button>
@@ -1805,10 +2077,74 @@
   <div class="modal">
     <h2 id="gameover-title">🏆 বিজয়ী!</h2>
     <p id="gameover-desc"></p>
+    <div id="gameover-xp-wrap" style="margin-bottom:10px; display:none;"></div>
     <div style="display:flex; gap:8px;">
       <button class="secondary-btn" id="gameover-lobby-btn">লবিতে যান</button>
       <button class="primary-btn" id="play-again-btn">আবার খেলুন</button>
     </div>
+  </div>
+</div>
+
+<!-- PROFILE & STATS MODAL -->
+<div class="modal-backdrop" id="profile-modal">
+  <div class="modal" style="max-width:440px;">
+    <h2>👤 প্রোফাইল ও স্ট্যাটস</h2>
+    <div class="profile-header">
+      <div class="profile-avatar-lg" id="prof-avatar">🎮</div>
+      <div style="flex:1; min-width:0;">
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input class="seat-input" id="prof-name-input" maxlength="14" style="flex:1; min-width:0;" placeholder="আপনার গেম নাম">
+          <button class="icon-btn" id="prof-save-name-btn" style="white-space:nowrap;">💾 সেভ</button>
+        </div>
+        <div class="xp-bar-wrap"><div class="xp-bar-fill" id="prof-xp-fill"></div></div>
+        <div style="font-size:11px; color:#cbd5e1; font-weight:700;" id="prof-level-text">লেভেল 1 • 0 XP</div>
+      </div>
+    </div>
+
+    <div class="profile-stats-grid">
+      <div class="stat-card">
+        <div class="stat-val" id="stat-games">0</div>
+        <div class="stat-lbl">মোট ম্যাচ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="stat-wins">0</div>
+        <div class="stat-lbl">মোট জয়</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="stat-streak">0</div>
+        <div class="stat-lbl">সর্বোচ্চ স্ট্রিক</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="stat-elim">0</div>
+        <div class="stat-lbl">No Mercy আউট</div>
+      </div>
+    </div>
+
+    <div style="text-align:left; font-size:11.5px; font-weight:800; color:#cbd5e1; margin-bottom:6px;">সাম্প্রতিক ম্যাচ</div>
+    <div class="match-history-list" id="match-history-list">
+      <div class="empty-note">এখনো কোনো ম্যাচ রেকর্ড নেই।</div>
+    </div>
+
+    <div style="display:flex; gap:8px;">
+      <button class="secondary-btn" id="prof-signout-btn">সাইন-আউট</button>
+      <button class="primary-btn" id="close-profile-btn">বন্ধ করুন</button>
+    </div>
+  </div>
+</div>
+
+<!-- LEADERBOARD MODAL -->
+<div class="modal-backdrop" id="leaderboard-modal">
+  <div class="modal" style="max-width:440px;">
+    <h2>🏆 টপ প্লেয়ার লিডারবোর্ড</h2>
+    <p id="lb-subtitle">সবচেয়ে বেশি XP ও জয় অর্জনকারী সেরা ২০ জন খেলোয়াড়।</p>
+    <div id="lb-signin-box" style="display:none; margin-bottom:12px;">
+      <div class="empty-note" style="margin-bottom:10px;">লিডারবোর্ড দেখতে Google দিয়ে সাইন-ইন করুন।</div>
+      <button class="google-btn" id="lb-signin-btn" style="margin:0 auto;">G Google দিয়ে সাইন-ইন</button>
+    </div>
+    <div class="lb-list" id="leaderboard-list">
+      <div class="empty-note">লোড হচ্ছে…</div>
+    </div>
+    <button class="primary-btn" id="close-leaderboard-btn">বন্ধ করুন</button>
   </div>
 </div>
 
@@ -2503,13 +2839,28 @@
     }
     if (socket) return socket;
     socket = io({ transports: ['websocket', 'polling'] });
-    socket.on('connect', () => {
+    socket.on('connect', async () => {
       setConnStatus('🟢 সার্ভারের সাথে সংযুক্ত!', '#86efac');
+      const idToken = (window.UnoAuth && window.UnoAuth.isSignedIn())
+        ? await window.UnoAuth.getIdToken(false)
+        : '';
+      if (idToken) socket.emit('auth_sync', { idToken });
       const sess = loadSession();
       if (sess) {
         if (sess.name && !els.roomPlayerName.value.trim()) els.roomPlayerName.value = sess.name;
-        socket.emit('rejoin_room', { code: sess.roomCode, token: sess.token });
+        socket.emit('rejoin_room', { code: sess.roomCode, token: sess.token, idToken });
       }
+    });
+    socket.on('progress_saved', (data) => {
+      if (!data) return;
+      if (typeof showGameoverXp === 'function') {
+        showGameoverXp(data.xpEarned, data.leveledUp, data.profile && data.profile.level);
+      }
+      toast(
+        data.leveledUp
+          ? `🎉 লেভেল আপ! এখন লেভেল ${data.profile.level} (+${data.xpEarned} XP)`
+          : `✨ +${data.xpEarned} XP প্রোফাইলে সেভ হয়েছে!`
+      );
     });
     socket.on('connect_error', () => {
       setConnStatus('🔴 সার্ভারে কানেক্ট করা যায়নি', '#fca5a5');
@@ -2631,6 +2982,9 @@
         els.swapModal.classList.remove('open');
         els.gameoverTitle.textContent = st.winnerTitle || 'খেলা শেষ!';
         els.gameoverDesc.textContent = st.winnerDesc || '';
+        if (window.UnoAuth && !window.UnoAuth.isSignedIn() && typeof showGameoverGuestPrompt === 'function') {
+          showGameoverGuestPrompt();
+        }
         els.gameoverModal.classList.add('open');
       }
       render();
@@ -2644,21 +2998,27 @@
       try { socket.emit('leave_room'); } catch (_) {}
     }
   }
-  function hostServerRoom() {
+  async function hostServerRoom() {
     setRoomError('');
     const s = ensureSocket();
     if (!s) return;
     const name = els.roomPlayerName.value.trim() || 'হোস্ট';
-    s.emit('host_room', { name });
+    const idToken = (window.UnoAuth && window.UnoAuth.isSignedIn())
+      ? await window.UnoAuth.getIdToken(false)
+      : '';
+    s.emit('host_room', { name, idToken });
   }
-  function joinServerRoom() {
+  async function joinServerRoom() {
     setRoomError('');
     const code = els.joinCodeInput.value.trim();
     if (!/^\d{4}$/.test(code)) { setRoomError('সঠিক ৪ ডিজিট সংখ্যা কোড লিখুন।'); return; }
     const s = ensureSocket();
     if (!s) return;
     const name = els.roomPlayerName.value.trim() || 'বন্ধু';
-    s.emit('join_room', { code, name });
+    const idToken = (window.UnoAuth && window.UnoAuth.isSignedIn())
+      ? await window.UnoAuth.getIdToken(false)
+      : '';
+    s.emit('join_room', { code, name, idToken });
   }
 
   // Card Art SVG Helpers — Official Dark No Mercy Edition (exact reference match)
@@ -2975,6 +3335,26 @@
     spawnBurst(window.innerWidth / 2, window.innerHeight * 0.35, ['#fde047', '#f97316', '#ef4444', '#22c55e', '#3b82f6'], 75);
     els.gameoverTitle.textContent = winnerInfo.title;
     els.gameoverDesc.textContent = winnerInfo.desc;
+    const xpWrap = document.getElementById('gameover-xp-wrap');
+    if (xpWrap) xpWrap.style.display = 'none';
+    if (gameMode === 'solo' && window.UnoAuth) {
+      if (window.UnoAuth.isSignedIn()) {
+        const me = state.players[0];
+        const won = Boolean(winnerInfo.winner && me && winnerInfo.winner.id === me.id);
+        window.UnoAuth.reportSoloMatch({
+          won,
+          eliminated: Boolean(me && me.eliminated),
+          playerCount: state.players.length || 4,
+          winnerName: winnerInfo.winner ? winnerInfo.winner.name : ''
+        }).then((saved) => {
+          if (saved && typeof showGameoverXp === 'function') {
+            showGameoverXp(saved.xpEarned, saved.leveledUp, saved.profile && saved.profile.level);
+          }
+        });
+      } else if (typeof showGameoverGuestPrompt === 'function') {
+        showGameoverGuestPrompt();
+      }
+    }
     els.gameoverModal.classList.add('open');
     render();
   }
@@ -3842,10 +4222,394 @@
     els.lobbyModal.classList.add('open');
   });
 
+  // Account, Profile & Leaderboard Controller (XSS-safe DOM creation)
+  const authSigninMenuBtn = document.getElementById('auth-signin-btn');
+  const authSignoutMenuBtn = document.getElementById('auth-signout-btn');
+  const profileMenuBtn = document.getElementById('profile-btn');
+  const leaderboardMenuBtn = document.getElementById('leaderboard-btn');
+  const lobbyAcctAvatar = document.getElementById('lobby-acct-avatar');
+  const lobbyAcctName = document.getElementById('lobby-acct-name');
+  const lobbyAcctSub = document.getElementById('lobby-acct-sub');
+  const lobbyAcctActions = document.getElementById('lobby-acct-actions');
+  const authErrBanner = document.getElementById('auth-err-banner');
+  const profileModal = document.getElementById('profile-modal');
+  const leaderboardModal = document.getElementById('leaderboard-modal');
+  const profAvatar = document.getElementById('prof-avatar');
+  const profNameInput = document.getElementById('prof-name-input');
+  const profSaveNameBtn = document.getElementById('prof-save-name-btn');
+  const profXpFill = document.getElementById('prof-xp-fill');
+  const profLevelText = document.getElementById('prof-level-text');
+  const statGames = document.getElementById('stat-games');
+  const statWins = document.getElementById('stat-wins');
+  const statStreak = document.getElementById('stat-streak');
+  const statElim = document.getElementById('stat-elim');
+  const matchHistoryList = document.getElementById('match-history-list');
+  const lbList = document.getElementById('leaderboard-list');
+  const lbSigninBox = document.getElementById('lb-signin-box');
+  const gameoverXpWrap = document.getElementById('gameover-xp-wrap');
+
+  let unsubLbModal = null;
+  let unsubMatchesModal = null;
+  let lastAuthState = { user: null, profile: null, embedded: false, standaloneHref: window.location.href };
+
+  function setAvatarEl(el, photoURL, fallbackEmoji) {
+    el.textContent = '';
+    if (photoURL && /^https:\/\//i.test(photoURL)) {
+      const img = document.createElement('img');
+      img.src = photoURL;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;';
+      img.addEventListener('error', () => { el.textContent = fallbackEmoji || '🎮'; });
+      el.appendChild(img);
+    } else {
+      el.textContent = fallbackEmoji || '🎮';
+    }
+  }
+
+  function levelXpProgress(xp, level) {
+    const safeXp = Math.max(0, Number(xp) || 0);
+    const lvl = Math.max(1, Number(level) || 1);
+    const curStart = (lvl - 1) * (lvl - 1) * 50;
+    const nextStart = lvl * lvl * 50;
+    const span = Math.max(1, nextStart - curStart);
+    const pct = Math.min(100, Math.max(0, ((safeXp - curStart) / span) * 100));
+    return { safeXp, lvl, nextStart, pct };
+  }
+
+  function showGameoverXp(xpEarned, leveledUp, level) {
+    if (!gameoverXpWrap) return;
+    gameoverXpWrap.textContent = '';
+    const badge = document.createElement('div');
+    badge.className = 'xp-badge';
+    badge.textContent = leveledUp
+      ? `🎉 লেভেল আপ! লেভেল ${level || ''} (+${xpEarned} XP)`
+      : `✨ +${xpEarned} XP প্রোফাইলে সেভ হয়েছে!`;
+    gameoverXpWrap.appendChild(badge);
+    gameoverXpWrap.style.display = 'block';
+  }
+
+  function showGameoverGuestPrompt() {
+    if (!gameoverXpWrap) return;
+    gameoverXpWrap.textContent = '';
+    const btn = document.createElement('button');
+    btn.className = 'google-btn';
+    btn.type = 'button';
+    btn.style.margin = '0 auto';
+    btn.textContent = 'G প্রোগ্রেস সেভ করতে Google সাইন-ইন';
+    btn.addEventListener('click', () => triggerSignIn());
+    gameoverXpWrap.appendChild(btn);
+    gameoverXpWrap.style.display = 'block';
+  }
+
+  function renderAuthError(authError, embedded, standaloneHref) {
+    if (!authErrBanner) return;
+    authErrBanner.textContent = '';
+    if (!authError) {
+      authErrBanner.classList.remove('open');
+      return;
+    }
+    const msg = document.createElement('div');
+    msg.textContent = authError.message || 'সাইন-ইন করা যায়নি।';
+    authErrBanner.appendChild(msg);
+    if (authError.needsExternal || embedded) {
+      const a = document.createElement('a');
+      a.href = standaloneHref || window.location.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = 'ব্রাউজারে খুলে সাইন-ইন করুন ↗';
+      authErrBanner.appendChild(a);
+    }
+    authErrBanner.classList.add('open');
+  }
+
+  function updateProfileModalFields(user, profile) {
+    if (!user) return;
+    const p = profile || {};
+    const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 14);
+    const photo = p.photoURL || user.photoURL || '';
+    setAvatarEl(profAvatar, photo, '👤');
+    if (document.activeElement !== profNameInput) {
+      profNameInput.value = name;
+    }
+    const { safeXp, lvl, nextStart, pct } = levelXpProgress(p.xp, p.level);
+    profXpFill.style.width = `${pct.toFixed(1)}%`;
+    profLevelText.textContent = `লেভেল ${lvl} • ${safeXp} / ${nextStart} XP`;
+    statGames.textContent = String(Number(p.gamesPlayed) || 0);
+    statWins.textContent = String(Number(p.wins) || 0);
+    statStreak.textContent = String(Number(p.bestStreak) || 0);
+    statElim.textContent = String(Number(p.eliminations) || 0);
+  }
+
+  function renderMatchesList(matches, err) {
+    matchHistoryList.textContent = '';
+    if (err) {
+      const d = document.createElement('div');
+      d.className = 'empty-note';
+      d.textContent = 'ম্যাচ হিস্ট্রি লোড করা যায়নি।';
+      matchHistoryList.appendChild(d);
+      return;
+    }
+    if (!matches || !matches.length) {
+      const d = document.createElement('div');
+      d.className = 'empty-note';
+      d.textContent = 'এখনো কোনো ম্যাচ রেকর্ড নেই। একটি ম্যাচ খেলুন!';
+      matchHistoryList.appendChild(d);
+      return;
+    }
+    matches.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'match-row';
+      const left = document.createElement('div');
+      const modeLbl = m.mode === 'online' ? `🌐 রুম ${m.roomCode || ''}` : '🤖 সোলো';
+      left.textContent = `${m.won ? '🏆 জয়' : (m.eliminated ? '💥 আউট' : '🎮 হার')} • ${modeLbl}`;
+      left.style.fontWeight = '700';
+      left.style.color = m.won ? '#86efac' : (m.eliminated ? '#fca5a5' : '#cbd5e1');
+      const right = document.createElement('div');
+      right.textContent = `+${Number(m.xpEarned) || 0} XP`;
+      right.style.fontWeight = '800';
+      right.style.color = '#fef08a';
+      row.append(left, right);
+      matchHistoryList.appendChild(row);
+    });
+  }
+
+  function renderLeaderboardList(rows, err) {
+    lbList.textContent = '';
+    if (err) {
+      const d = document.createElement('div');
+      d.className = 'empty-note';
+      d.textContent = 'লিডারবোর্ড লোড করা যায়নি।';
+      lbList.appendChild(d);
+      return;
+    }
+    if (!rows || !rows.length) {
+      const d = document.createElement('div');
+      d.className = 'empty-note';
+      d.textContent = 'এখনো কোনো খেলোয়াড় লিডারবোর্ডে নেই।';
+      lbList.appendChild(d);
+      return;
+    }
+    const myUid = lastAuthState.user ? lastAuthState.user.uid : '';
+    const medals = ['🥇', '🥈', '🥉'];
+    rows.forEach((r, idx) => {
+      const row = document.createElement('div');
+      row.className = 'lb-row' + (myUid && r.uid === myUid ? ' me' : '');
+
+      const rank = document.createElement('div');
+      rank.className = 'lb-rank';
+      rank.textContent = idx < 3 ? medals[idx] : String(idx + 1);
+
+      const player = document.createElement('div');
+      player.className = 'lb-player';
+      const av = document.createElement('span');
+      av.className = 'lb-avatar';
+      setAvatarEl(av, r.photoURL || '', '🎮');
+      const nm = document.createElement('span');
+      nm.className = 'lb-name';
+      nm.textContent = r.displayName || 'প্লেয়ার';
+      player.append(av, nm);
+
+      const stats = document.createElement('div');
+      stats.className = 'lb-stats';
+      const xpEl = document.createElement('strong');
+      xpEl.textContent = `${Number(r.xp) || 0} XP`;
+      const meta = document.createElement('div');
+      meta.textContent = `L${Number(r.level) || 1} • ${Number(r.wins) || 0} জয়`;
+      stats.append(xpEl, meta);
+
+      row.append(rank, player, stats);
+      lbList.appendChild(row);
+    });
+  }
+
+  function applyAuthUI(st) {
+    lastAuthState = st;
+    const { user, profile, authError, embedded, standaloneHref, unavailable } = st;
+    renderAuthError(authError, embedded, standaloneHref);
+
+    if (user) {
+      const p = profile || {};
+      const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 14);
+      const lvl = Math.max(1, Number(p.level) || 1);
+      const wins = Number(p.wins) || 0;
+      const photo = p.photoURL || user.photoURL || '';
+
+      authSigninMenuBtn.style.display = 'none';
+      profileMenuBtn.style.display = 'flex';
+      profileMenuBtn.textContent = `👤 প্রোফাইল (L${lvl})`;
+      authSignoutMenuBtn.style.display = 'flex';
+
+      setAvatarEl(lobbyAcctAvatar, photo, '👤');
+      lobbyAcctName.textContent = name;
+      lobbyAcctSub.textContent = `লেভেল ${lvl} • ${wins} জয় • ${Number(p.xp) || 0} XP`;
+      lobbyAcctActions.textContent = '';
+
+      const pBtn = document.createElement('button');
+      pBtn.className = 'icon-btn';
+      pBtn.type = 'button';
+      pBtn.textContent = '👤 প্রোফাইল';
+      pBtn.addEventListener('click', openProfileModal);
+
+      const lBtn = document.createElement('button');
+      lBtn.className = 'icon-btn';
+      lBtn.type = 'button';
+      lBtn.textContent = '🏆 র‍্যাঙ্ক';
+      lBtn.addEventListener('click', openLeaderboardModal);
+
+      lobbyAcctActions.append(pBtn, lBtn);
+
+      // Prefill default player name inputs smoothly
+      const roomCur = els.roomPlayerName.value.trim();
+      if (!roomCur || roomCur === 'প্লেয়ার') els.roomPlayerName.value = name;
+      const soloInput = document.getElementById('solo-player-name');
+      if (soloInput) {
+        const sCur = soloInput.value.trim();
+        if (!sCur || sCur === 'আপনি') soloInput.value = name;
+      }
+
+      if (profileModal.classList.contains('open')) updateProfileModalFields(user, profile);
+      if (leaderboardModal.classList.contains('open')) {
+        lbSigninBox.style.display = 'none';
+        lbList.style.display = 'flex';
+      }
+
+      if (socket && socket.connected && window.UnoAuth) {
+        window.UnoAuth.getIdToken(false).then(idToken => {
+          if (idToken) socket.emit('auth_sync', { idToken });
+        });
+      }
+    } else {
+      authSigninMenuBtn.style.display = unavailable ? 'none' : 'flex';
+      profileMenuBtn.style.display = 'none';
+      authSignoutMenuBtn.style.display = 'none';
+
+      setAvatarEl(lobbyAcctAvatar, '', '🎮');
+      lobbyAcctName.textContent = 'গেস্ট মোড';
+      lobbyAcctSub.textContent = unavailable
+        ? 'এখন গেস্ট হিসেবে খেলতে পারবেন'
+        : 'প্রোগ্রেস সেভ করতে সাইন-ইন করুন';
+      lobbyAcctActions.textContent = '';
+
+      if (!unavailable) {
+        const sBtn = document.createElement('button');
+        sBtn.className = 'google-btn';
+        sBtn.type = 'button';
+        sBtn.textContent = 'G Google সাইন-ইন';
+        sBtn.addEventListener('click', triggerSignIn);
+        lobbyAcctActions.appendChild(sBtn);
+      }
+
+      if (socket && socket.connected) {
+        socket.emit('auth_sync', { idToken: '' });
+      }
+    }
+  }
+
+  async function triggerSignIn() {
+    els.menuPopover.classList.remove('open');
+    if (!window.UnoAuth) {
+      toast('সাইন-ইন লোড হচ্ছে — একটু পর আবার চেষ্টা করুন।');
+      return;
+    }
+    const u = await window.UnoAuth.signIn();
+    if (u) {
+      toast(`✅ স্বাগতম, ${(u.displayName || 'প্লেয়ার').slice(0, 14)}!`);
+      if (leaderboardModal.classList.contains('open')) {
+        openLeaderboardModal();
+      }
+    } else if (lastAuthState.authError && lastAuthState.authError.message) {
+      toast(lastAuthState.authError.message, true);
+    }
+  }
+
+  function openProfileModal() {
+    els.menuPopover.classList.remove('open');
+    if (!lastAuthState.user) { triggerSignIn(); return; }
+    updateProfileModalFields(lastAuthState.user, lastAuthState.profile);
+    profileModal.classList.add('open');
+    if (!unsubMatchesModal && window.UnoAuth) {
+      unsubMatchesModal = window.UnoAuth.subscribeMatches(renderMatchesList);
+    }
+  }
+
+  function closeProfileModal() {
+    profileModal.classList.remove('open');
+    if (unsubMatchesModal) { unsubMatchesModal(); unsubMatchesModal = null; }
+  }
+
+  function openLeaderboardModal() {
+    els.menuPopover.classList.remove('open');
+    leaderboardModal.classList.add('open');
+    if (!lastAuthState.user) {
+      lbSigninBox.style.display = 'block';
+      lbList.style.display = 'none';
+      return;
+    }
+    lbSigninBox.style.display = 'none';
+    lbList.style.display = 'flex';
+    if (!unsubLbModal && window.UnoAuth) {
+      unsubLbModal = window.UnoAuth.subscribeLeaderboard(renderLeaderboardList);
+    }
+  }
+
+  function closeLeaderboardModal() {
+    leaderboardModal.classList.remove('open');
+    if (unsubLbModal) { unsubLbModal(); unsubLbModal = null; }
+  }
+
+  authSigninMenuBtn.addEventListener('click', triggerSignIn);
+  profileMenuBtn.addEventListener('click', openProfileModal);
+  leaderboardMenuBtn.addEventListener('click', openLeaderboardModal);
+  authSignoutMenuBtn.addEventListener('click', async () => {
+    els.menuPopover.classList.remove('open');
+    closeProfileModal();
+    closeLeaderboardModal();
+    if (window.UnoAuth) await window.UnoAuth.signOut();
+    toast('সাইন-আউট সম্পন্ন হয়েছে।');
+  });
+  document.getElementById('prof-signout-btn').addEventListener('click', async () => {
+    closeProfileModal();
+    if (window.UnoAuth) await window.UnoAuth.signOut();
+    toast('সাইন-আউট সম্পন্ন হয়েছে।');
+  });
+  document.getElementById('close-profile-btn').addEventListener('click', closeProfileModal);
+  profileModal.addEventListener('click', (e) => { if (e.target === profileModal) closeProfileModal(); });
+  document.getElementById('close-leaderboard-btn').addEventListener('click', closeLeaderboardModal);
+  leaderboardModal.addEventListener('click', (e) => { if (e.target === leaderboardModal) closeLeaderboardModal(); });
+  document.getElementById('lb-signin-btn').addEventListener('click', triggerSignIn);
+  document.getElementById('lobby-signin-btn').addEventListener('click', triggerSignIn);
+
+  profSaveNameBtn.addEventListener('click', async () => {
+    if (!window.UnoAuth) return;
+    const val = profNameInput.value.trim();
+    if (!val) { toast('সঠিক নাম লিখুন।', true); return; }
+    profSaveNameBtn.disabled = true;
+    const res = await window.UnoAuth.updateName(val);
+    profSaveNameBtn.disabled = false;
+    if (res && res.ok) {
+      els.roomPlayerName.value = val;
+      const soloInput = document.getElementById('solo-player-name');
+      if (soloInput) soloInput.value = val;
+      toast('✅ নাম আপডেট হয়েছে!');
+    } else {
+      toast((res && res.error) || 'নাম আপডেট করা যায়নি।', true);
+    }
+  });
+
+  function bindAuthBridge() {
+    if (!window.UnoAuth) {
+      setTimeout(bindAuthBridge, 120);
+      return;
+    }
+    window.UnoAuth.onStateChange(applyAuthUI);
+  }
+
   window.addEventListener('load', () => {
     renderSeatConfigs();
     updateSpeedButtonUI();
     updateMusicButtonUI();
+    bindAuthBridge();
     const params = new URLSearchParams(window.location.search);
     const inviteCode = (params.get('room') || '').trim();
     if (/^\d{4}$/.test(inviteCode)) {
