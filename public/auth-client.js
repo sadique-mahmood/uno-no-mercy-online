@@ -40,6 +40,7 @@ let auth = null;
 let db = null;
 let currentUser = null;
 let currentProfile = null;
+let currentIsAdmin = false;
 let initDone = false;
 let initFailed = false;
 let unsubProfile = null;
@@ -93,6 +94,7 @@ function emitState() {
     unavailable: initFailed,
     user: currentUser,
     profile: currentProfile,
+    isAdmin: currentIsAdmin,
     authError: lastAuthError,
     embedded: isEmbeddedFrame(),
     standaloneHref: getStandaloneHref()
@@ -108,6 +110,7 @@ function cleanupSubscriptions() {
   if (unsubMatches) { unsubMatches(); unsubMatches = null; }
   lastLeaderboard = [];
   lastMatches = [];
+  currentIsAdmin = false;
 }
 
 async function getIdToken(forceRefresh = false) {
@@ -141,11 +144,13 @@ async function syncProfileWithServer() {
     });
     if (res && res.ok) {
       const data = await res.json();
+      currentIsAdmin = Boolean(data && data.isAdmin);
       if (data && data.profile) {
         currentProfile = data.profile;
         emitState();
         return currentProfile;
       }
+      emitState();
     }
   } catch (err) {
     console.warn('Profile sync failed:', err);
@@ -367,16 +372,32 @@ async function refreshLeaderboardOnce() {
   }
 }
 
+async function fetchAdminOverview() {
+  if (!currentUser) return { ok: false, error: 'Sign in required' };
+  try {
+    const res = await authedFetch('/api/admin/overview', { method: 'GET' });
+    if (!res) return { ok: false, error: 'টোকেন পাওয়া যায়নি।' };
+    if (res.status === 403) return { ok: false, error: 'শুধু অ্যাডমিন অ্যাকাউন্ট থেকে দেখা যাবে।' };
+    if (!res.ok) return { ok: false, error: 'ডাটা লোড করা যায়নি।' };
+    const data = await res.json();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'সার্ভার ত্রুটি।' };
+  }
+}
+
 window.UnoAuth = {
   signIn,
   signOut,
   getIdToken,
   getUser: () => currentUser,
   getProfile: () => currentProfile,
+  isAdmin: () => currentIsAdmin,
   isSignedIn: () => Boolean(currentUser),
   updateName,
   reportSoloMatch,
   refreshLeaderboardOnce,
+  fetchAdminOverview,
   onStateChange(fn) {
     stateListeners.add(fn);
     if (initDone) {
@@ -385,6 +406,7 @@ window.UnoAuth = {
         unavailable: initFailed,
         user: currentUser,
         profile: currentProfile,
+        isAdmin: currentIsAdmin,
         authError: lastAuthError,
         embedded: isEmbeddedFrame(),
         standaloneHref: getStandaloneHref()

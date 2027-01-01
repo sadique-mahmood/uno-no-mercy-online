@@ -1816,6 +1816,102 @@
     background: rgba(15,23,42,0.45);
     border-radius: 10px;
   }
+
+  /* Admin Dashboard Modal */
+  .menu-item.admin-accent {
+    background: linear-gradient(135deg, rgba(56,189,248,0.18), rgba(99,102,241,0.18));
+    border: 1px solid rgba(56,189,248,0.45);
+    color: #bae6fd;
+  }
+  .admin-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .admin-email-badge {
+    font-size: 11px;
+    color: #bae6fd;
+    background: rgba(14,116,144,0.28);
+    border: 1px solid rgba(56,189,248,0.35);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .admin-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .admin-summary-grid .stat-card {
+    padding: 8px 6px;
+  }
+  .admin-summary-grid .stat-val {
+    font-size: 17px;
+    color: #7dd3fc;
+  }
+  .admin-pane {
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+    max-height: 290px;
+    overflow-y: auto;
+    margin-bottom: 12px;
+    text-align: left;
+  }
+  .admin-pane.active {
+    display: flex;
+  }
+  .admin-card {
+    background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 11px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .admin-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  .admin-sub {
+    color: #94a3b8;
+    font-size: 10.5px;
+    word-break: break-all;
+  }
+  .admin-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+  }
+  .admin-chip {
+    background: rgba(30,41,59,0.9);
+    border: 1px solid rgba(148,163,184,0.25);
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    color: #e2e8f0;
+    font-weight: 600;
+  }
+  .admin-chip.live {
+    border-color: rgba(34,197,94,0.5);
+    color: #86efac;
+  }
+  @media (max-width: 520px) {
+    .admin-summary-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
 </style>
 </head>
 <body>
@@ -1838,6 +1934,7 @@
       <div class="menu-popover" id="menu-popover">
         <button class="menu-item auth-accent" id="auth-signin-btn">🔑 Google দিয়ে সাইন-ইন</button>
         <button class="menu-item auth-accent" id="profile-btn" style="display:none;">👤 প্রোফাইল ও স্ট্যাটস</button>
+        <button class="menu-item admin-accent" id="admin-btn" style="display:none;">🛡️ অ্যাডমিন প্যানেল</button>
         <button class="menu-item" id="leaderboard-btn">🏆 লিডারবোর্ড</button>
         <button class="menu-item" id="auth-signout-btn" style="display:none;">🚪 সাইন-আউট</button>
         <div class="menu-divider"></div>
@@ -2145,6 +2242,50 @@
       <div class="empty-note">লোড হচ্ছে…</div>
     </div>
     <button class="primary-btn" id="close-leaderboard-btn">বন্ধ করুন</button>
+  </div>
+</div>
+
+<!-- ADMIN DASHBOARD MODAL -->
+<div class="modal-backdrop" id="admin-modal">
+  <div class="modal" style="max-width:560px;">
+    <h2>🛡️ অ্যাডমিন প্যানেল</h2>
+    <div class="admin-top-row">
+      <span class="admin-email-badge" id="admin-email-badge">অ্যাডমিন</span>
+      <button class="icon-btn" id="admin-refresh-btn" type="button">↻ রিফ্রেশ</button>
+    </div>
+
+    <div class="admin-summary-grid">
+      <div class="stat-card">
+        <div class="stat-val" id="adm-online">0</div>
+        <div class="stat-lbl">লাইভ কানেকশন</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="adm-rooms">0</div>
+        <div class="stat-lbl">সক্রিয় রুম</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="adm-users">0</div>
+        <div class="stat-lbl">মোট অ্যাকাউন্ট</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="adm-matches">0</div>
+        <div class="stat-lbl">ম্যাচ রেকর্ড</div>
+      </div>
+    </div>
+
+    <div class="rules-tabs" id="admin-tabs">
+      <button class="rules-tab active" data-admin-tab="players" type="button">👥 প্লেয়ার্স</button>
+      <button class="rules-tab" data-admin-tab="rooms" type="button">🌐 লাইভ রুম</button>
+      <button class="rules-tab" data-admin-tab="matches" type="button">📜 ম্যাচ হিস্ট্রি</button>
+    </div>
+
+    <div id="admin-status-note" class="empty-note" style="display:none; margin-bottom:10px;"></div>
+
+    <div class="admin-pane active" id="admin-pane-players"></div>
+    <div class="admin-pane" id="admin-pane-rooms"></div>
+    <div class="admin-pane" id="admin-pane-matches"></div>
+
+    <button class="primary-btn" id="close-admin-btn" type="button">বন্ধ করুন</button>
   </div>
 </div>
 
@@ -4423,10 +4564,203 @@
     });
   }
 
+  const adminMenuBtn = document.getElementById('admin-btn');
+  const adminModal = document.getElementById('admin-modal');
+  const adminEmailBadge = document.getElementById('admin-email-badge');
+  const adminRefreshBtn = document.getElementById('admin-refresh-btn');
+  const adminStatusNote = document.getElementById('admin-status-note');
+  const adminPanePlayers = document.getElementById('admin-pane-players');
+  const adminPaneRooms = document.getElementById('admin-pane-rooms');
+  const adminPaneMatches = document.getElementById('admin-pane-matches');
+  const admOnline = document.getElementById('adm-online');
+  const admRooms = document.getElementById('adm-rooms');
+  const admUsers = document.getElementById('adm-users');
+  const admMatches = document.getElementById('adm-matches');
+
+  function formatShortTime(isoStr) {
+    if (!isoStr) return '—';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('bn-BD', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function setAdminTab(tabName) {
+    const valid = ['players', 'rooms', 'matches'].includes(tabName) ? tabName : 'players';
+    document.querySelectorAll('#admin-tabs .rules-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.adminTab === valid);
+    });
+    adminPanePlayers.classList.toggle('active', valid === 'players');
+    adminPaneRooms.classList.toggle('active', valid === 'rooms');
+    adminPaneMatches.classList.toggle('active', valid === 'matches');
+  }
+
+  function renderAdminData(data) {
+    adminEmailBadge.textContent = data.adminEmail ? `🔑 ${data.adminEmail}` : 'অ্যাডমিন';
+    const sum = data.summary || {};
+    admOnline.textContent = String(Number(sum.onlineConnections) || 0);
+    admRooms.textContent = String(Number(sum.activeRooms) || 0);
+    admUsers.textContent = String(Number(sum.totalRegisteredUsers) || 0);
+    admMatches.textContent = String(Number(sum.totalMatchesLoaded) || 0);
+
+    // Players list
+    adminPanePlayers.textContent = '';
+    const players = Array.isArray(data.players) ? data.players : [];
+    if (!players.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = 'এখনো কোনো রেজিস্টার্ড প্লেয়ার নেই।';
+      adminPanePlayers.appendChild(empty);
+    } else {
+      players.forEach((p) => {
+        const card = document.createElement('div');
+        card.className = 'admin-card';
+        const head = document.createElement('div');
+        head.className = 'admin-card-head';
+
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex;align-items:center;gap:7px;min-width:0;';
+        const av = document.createElement('span');
+        av.className = 'lb-avatar';
+        setAvatarEl(av, p.photoURL || '', '👤');
+        const nm = document.createElement('strong');
+        nm.className = 'lb-name';
+        nm.textContent = p.displayName || 'প্লেয়ার';
+        left.append(av, nm);
+
+        const right = document.createElement('span');
+        right.style.cssText = 'color:#fef08a;font-weight:800;white-space:nowrap;';
+        right.textContent = `L${Number(p.level) || 1} • ${Number(p.xp) || 0} XP`;
+        head.append(left, right);
+
+        const emailLine = document.createElement('div');
+        emailLine.className = 'admin-sub';
+        emailLine.textContent = p.email || `UID: ${(p.uid || '').slice(0, 12)}…`;
+
+        const chips = document.createElement('div');
+        chips.className = 'admin-chips';
+        [
+          `ম্যাচ: ${Number(p.gamesPlayed) || 0}`,
+          `জয়: ${Number(p.wins) || 0}`,
+          `আউট: ${Number(p.eliminations) || 0}`,
+          `শেষ লগইন: ${formatShortTime(p.lastSignInTime)}`
+        ].forEach((txt) => {
+          const c = document.createElement('span');
+          c.className = 'admin-chip';
+          c.textContent = txt;
+          chips.appendChild(c);
+        });
+
+        card.append(head, emailLine, chips);
+        adminPanePlayers.appendChild(card);
+      });
+    }
+
+    // Live rooms
+    adminPaneRooms.textContent = '';
+    const roomsList = Array.isArray(data.liveRooms) ? data.liveRooms : [];
+    if (!roomsList.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = 'এই মুহূর্তে কোনো সক্রিয় অনলাইন রুম নেই।';
+      adminPaneRooms.appendChild(empty);
+    } else {
+      roomsList.forEach((r) => {
+        const card = document.createElement('div');
+        card.className = 'admin-card';
+        const head = document.createElement('div');
+        head.className = 'admin-card-head';
+        const title = document.createElement('strong');
+        title.textContent = `রুম #${r.code}`;
+        const status = document.createElement('span');
+        status.className = 'admin-chip' + (r.started ? ' live' : '');
+        status.textContent = r.gameOver ? 'শেষ' : (r.started ? '🟢 চলছে' : '⏳ লবি');
+        head.append(title, status);
+
+        const chips = document.createElement('div');
+        chips.className = 'admin-chips';
+        (r.members || []).forEach((m) => {
+          const c = document.createElement('span');
+          c.className = 'admin-chip' + (!m.isBot && !m.disconnected ? ' live' : '');
+          const prefix = m.isBot ? '🤖 ' : (m.isSignedIn ? '🔐 ' : '👤 ');
+          c.textContent = `${prefix}${m.name}${m.disconnected ? ' (অফলাইন)' : ''}`;
+          chips.appendChild(c);
+        });
+        card.append(head, chips);
+        adminPaneRooms.appendChild(card);
+      });
+    }
+
+    // Recent matches
+    adminPaneMatches.textContent = '';
+    const matches = Array.isArray(data.recentMatches) ? data.recentMatches : [];
+    if (!matches.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = 'এখনো কোনো ম্যাচ রেকর্ড জমা হয়নি।';
+      adminPaneMatches.appendChild(empty);
+    } else {
+      matches.forEach((m) => {
+        const card = document.createElement('div');
+        card.className = 'admin-card';
+        const head = document.createElement('div');
+        head.className = 'admin-card-head';
+        const title = document.createElement('strong');
+        title.textContent = `${m.won ? '🏆' : (m.eliminated ? '💥' : '🎮')} ${m.playerName || 'প্লেয়ার'}`;
+        title.style.color = m.won ? '#86efac' : (m.eliminated ? '#fca5a5' : '#e2e8f0');
+        const xp = document.createElement('span');
+        xp.style.cssText = 'color:#fef08a;font-weight:800;';
+        xp.textContent = `+${Number(m.xpEarned) || 0} XP`;
+        head.append(title, xp);
+
+        const sub = document.createElement('div');
+        sub.className = 'admin-sub';
+        const modeTxt = m.mode === 'online' ? `অনলাইন রুম #${m.roomCode || '----'}` : 'সোলো বনাম বট';
+        sub.textContent = `${modeTxt} • বিজয়ী: ${m.winnerName || '—'} • ${formatShortTime(m.createdAt)}`;
+        card.append(head, sub);
+        adminPaneMatches.appendChild(card);
+      });
+    }
+  }
+
+  async function loadAdminOverview() {
+    if (!window.UnoAuth || !window.UnoAuth.fetchAdminOverview) return;
+    adminStatusNote.style.display = 'block';
+    adminStatusNote.textContent = 'ডাটা লোড হচ্ছে…';
+    adminRefreshBtn.disabled = true;
+    const res = await window.UnoAuth.fetchAdminOverview();
+    adminRefreshBtn.disabled = false;
+    if (!res || !res.ok) {
+      adminStatusNote.style.display = 'block';
+      adminStatusNote.textContent = (res && res.error) || 'অ্যাডমিন ডাটা লোড করা যায়নি।';
+      return;
+    }
+    adminStatusNote.style.display = 'none';
+    renderAdminData(res.data);
+  }
+
+  function openAdminModal() {
+    els.menuPopover.classList.remove('open');
+    if (!lastAuthState.isAdmin) {
+      toast('শুধু অ্যাডমিন অ্যাকাউন্ট থেকে অ্যাক্সেস করা যাবে।', true);
+      return;
+    }
+    adminModal.classList.add('open');
+    loadAdminOverview();
+  }
+
+  function closeAdminModal() {
+    adminModal.classList.remove('open');
+  }
+
   function applyAuthUI(st) {
     lastAuthState = st;
-    const { user, profile, authError, embedded, standaloneHref, unavailable } = st;
+    const { user, profile, isAdmin, authError, embedded, standaloneHref, unavailable } = st;
     renderAuthError(authError, embedded, standaloneHref);
+
+    if (adminMenuBtn) adminMenuBtn.style.display = (user && isAdmin) ? 'flex' : 'none';
+    if ((!user || !isAdmin) && adminModal && adminModal.classList.contains('open')) {
+      closeAdminModal();
+    }
 
     if (user) {
       const p = profile || {};
@@ -4458,6 +4792,15 @@
       lBtn.addEventListener('click', openLeaderboardModal);
 
       lobbyAcctActions.append(pBtn, lBtn);
+
+      if (isAdmin) {
+        const aBtn = document.createElement('button');
+        aBtn.className = 'icon-btn';
+        aBtn.type = 'button';
+        aBtn.textContent = '🛡️ অ্যাডমিন';
+        aBtn.addEventListener('click', openAdminModal);
+        lobbyAcctActions.appendChild(aBtn);
+      }
 
       // Prefill default player name inputs smoothly
       const roomCur = els.roomPlayerName.value.trim();
@@ -4560,16 +4903,19 @@
 
   authSigninMenuBtn.addEventListener('click', triggerSignIn);
   profileMenuBtn.addEventListener('click', openProfileModal);
+  adminMenuBtn.addEventListener('click', openAdminModal);
   leaderboardMenuBtn.addEventListener('click', openLeaderboardModal);
   authSignoutMenuBtn.addEventListener('click', async () => {
     els.menuPopover.classList.remove('open');
     closeProfileModal();
     closeLeaderboardModal();
+    closeAdminModal();
     if (window.UnoAuth) await window.UnoAuth.signOut();
     toast('সাইন-আউট সম্পন্ন হয়েছে।');
   });
   document.getElementById('prof-signout-btn').addEventListener('click', async () => {
     closeProfileModal();
+    closeAdminModal();
     if (window.UnoAuth) await window.UnoAuth.signOut();
     toast('সাইন-আউট সম্পন্ন হয়েছে।');
   });
@@ -4577,6 +4923,12 @@
   profileModal.addEventListener('click', (e) => { if (e.target === profileModal) closeProfileModal(); });
   document.getElementById('close-leaderboard-btn').addEventListener('click', closeLeaderboardModal);
   leaderboardModal.addEventListener('click', (e) => { if (e.target === leaderboardModal) closeLeaderboardModal(); });
+  document.getElementById('close-admin-btn').addEventListener('click', closeAdminModal);
+  adminModal.addEventListener('click', (e) => { if (e.target === adminModal) closeAdminModal(); });
+  adminRefreshBtn.addEventListener('click', loadAdminOverview);
+  document.querySelectorAll('#admin-tabs .rules-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setAdminTab(btn.dataset.adminTab));
+  });
   document.getElementById('lb-signin-btn').addEventListener('click', triggerSignIn);
   document.getElementById('lobby-signin-btn').addEventListener('click', triggerSignIn);
 

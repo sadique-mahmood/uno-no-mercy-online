@@ -153,6 +153,14 @@ test('server integration: health privacy, anti-cheat masking, bot names, reconne
   assert.equal(health.rooms, undefined);
   assert.equal(JSON.stringify(health).includes(roomCode), false);
 
+  // 3b. /api/admin/overview must reject unauthenticated & forged requests
+  const adminNoAuth = await fetch(`${baseUrl}/api/admin/overview`);
+  assert.equal(adminNoAuth.status, 401);
+  const adminBadAuth = await fetch(`${baseUrl}/api/admin/overview`, {
+    headers: { Authorization: 'Bearer fake.invalid.token1234567890' }
+  });
+  assert.equal(adminBadAuth.status, 401);
+
   // 4. Guest joins
   const guest = await new MiniSocket(baseUrl).connect();
   sockets.push(guest);

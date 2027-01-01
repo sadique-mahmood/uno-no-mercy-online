@@ -90,10 +90,60 @@ app.post('/api/profile/sync', requireAuth, async (req, res) => {
       res.status(503).json({ error: 'Database unavailable' });
       return;
     }
-    res.json({ profile });
+    res.json({ profile, isAdmin: firebaseStore.isAdminUser(req.user) });
   } catch (err) {
     logEvent('PROFILE_ERR', err && err.message ? err.message : String(err));
     res.status(500).json({ error: 'Failed to sync profile' });
+  }
+});
+
+function requireAdmin(req, res, next) {
+  requireAuth(req, res, () => {
+    if (!firebaseStore.isAdminUser(req.user)) {
+      res.status(403).json({ error: 'Admin access denied' });
+      return;
+    }
+    next();
+  });
+}
+
+// Admin dashboard overview (strictly verified admin email only)
+app.get('/api/admin/overview', requireAdmin, async (req, res) => {
+  try {
+    const data = await firebaseStore.getAdminOverview();
+    if (!data) {
+      res.status(503).json({ error: 'Database unavailable' });
+      return;
+    }
+    const liveRooms = Array.from(rooms.values()).map((r) => ({
+      code: r.code,
+      started: Boolean(r.started),
+      gameOver: Boolean(r.gameOver),
+      memberCount: r.members.length,
+      botCount: r.members.filter(m => m.isBot).length,
+      members: r.members.map(m => ({
+        name: m.name,
+        isBot: Boolean(m.isBot),
+        disconnected: Boolean(m.disconnected),
+        isSignedIn: Boolean(m.userInfo && m.userInfo.uid)
+      }))
+    }));
+
+    res.json({
+      adminEmail: req.user.email,
+      summary: {
+        onlineConnections: io.engine.clientsCount,
+        activeRooms: rooms.size,
+        totalRegisteredUsers: data.totalRegisteredUsers,
+        totalMatchesLoaded: data.recentMatches.length
+      },
+      liveRooms,
+      players: data.players,
+      recentMatches: data.recentMatches
+    });
+  } catch (err) {
+    logEvent('ADMIN_ERR', err && err.message ? err.message : String(err));
+    res.status(500).json({ error: 'Failed to load admin overview' });
   }
 });
 

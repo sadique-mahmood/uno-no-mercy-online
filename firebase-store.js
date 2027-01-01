@@ -87,10 +87,22 @@ function sanitizeDisplayName(raw, fallback = 'প্লেয়ার') {
   return cleaned || fallback;
 }
 
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'sadikmahmudbadhan@gmail.com').trim().toLowerCase();
+
 function sanitizePhotoURL(raw) {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().slice(0, 500);
-  return /^https:\/\//i.test(trimmed) ? trimmed : '';
+  if (!/^https:\/\//i.test(trimmed)) return '';
+  return 'https://' + trimmed.slice(8);
+}
+
+function isAdminUser(userInfo) {
+  return Boolean(
+    userInfo
+    && userInfo.emailVerified === true
+    && typeof userInfo.email === 'string'
+    && userInfo.email.toLowerCase() === ADMIN_EMAIL
+  );
 }
 
 async function verifyIdToken(token) {
@@ -101,6 +113,7 @@ async function verifyIdToken(token) {
     if (!decoded || !decoded.uid) return null;
     return {
       uid: decoded.uid,
+      email: typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '',
       name: sanitizeDisplayName(decoded.name || '', 'প্লেয়ার'),
       photoURL: sanitizePhotoURL(decoded.picture || ''),
       emailVerified: Boolean(decoded.email_verified)
@@ -295,14 +308,119 @@ async function recordMatchResult({
   return result;
 }
 
+function timestampToIso(ts) {
+  if (!ts) return '';
+  if (typeof ts.toDate === 'function') return ts.toDate().toISOString();
+  if (typeof ts === 'string') return ts;
+  return '';
+}
+
+async function getAdminOverview() {
+  if (!initFirebaseAdmin()) return null;
+
+  const [profilesSnap, matchesSnap, authUsersResult] = await Promise.all([
+    adminDb.collection('profiles').limit(150).get(),
+    adminDb.collection('matches').limit(80).get(),
+    adminAuth.listUsers(100).catch((err) => {
+      console.warn('[ADMIN] listUsers failed:', err && err.message ? err.message : err);
+      return { users: [] };
+    })
+  ]);
+
+  const authByUid = new Map();
+  for (const u of (authUsersResult.users || [])) {
+    authByUid.set(u.uid, {
+      uid: u.uid,
+      email: u.email || '',
+      displayName: sanitizeDisplayName(u.displayName || '', ''),
+      photoURL: sanitizePhotoURL(u.photoURL || ''),
+      creationTime: u.metadata && u.metadata.creationTime ? u.metadata.creationTime : '',
+      lastSignInTime: u.metadata && u.metadata.lastSignInTime ? u.metadata.lastSignInTime : ''
+    });
+  }
+
+  const profileByUid = new Map();
+  for (const doc of profilesSnap.docs) {
+    profileByUid.set(doc.id, { uid: doc.id, ...doc.data() });
+  }
+
+  const allUids = new Set([...authByUid.keys(), ...profileByUid.keys()]);
+  const players = [];
+  for (const uid of allUids) {
+    const au = authByUid.get(uid) || {};
+    const pr = profileByUid.get(uid) || {};
+    players.push({
+      uid,
+      email: au.email || '',
+      displayName: sanitizeDisplayName(pr.displayName || au.displayName || '', 'প্লেয়ার'),
+      photoURL: sanitizePhotoURL(pr.photoURL || au.photoURL || ''),
+      gamesPlayed: Math.max(0, Number(pr.gamesPlayed) || 0),
+      wins: Math.max(0, Number(pr.wins) || 0),
+      losses: Math.max(0, Number(pr.losses) || 0),
+      eliminations: Math.max(0, Number(pr.eliminations) || 0),
+      winStreak: Math.max(0, Number(pr.winStreak) || 0),
+      bestStreak: Math.max(0, Number(pr.bestStreak) || 0),
+      xp: Math.max(0, Number(pr.xp) || 0),
+      level: Math.max(1, Number(pr.level) || 1),
+      creationTime: au.creationTime || '',
+      lastSignInTime: au.lastSignInTime || timestampToIso(pr.updatedAt)
+    });
+  }
+
+  // Sort players by most recent sign-in first, then XP descending
+  players.sort((a, b) => {
+    const ta = a.lastSignInTime ? Date.parse(a.lastSignInTime) || 0 : 0;
+    const tb = b.lastSignInTime ? Date.parse(b.lastSignInTime) || 0 : 0;
+    if (tb !== ta) return tb - ta;
+    return b.xp - a.xp;
+  });
+
+  const recentMatches = matchesSnap.docs.map((doc) => {
+    const d = doc.data() || {};
+    const ownerProfile = profileByUid.get(d.ownerId);
+    const ownerAuth = authByUid.get(d.ownerId);
+    return {
+      id: doc.id,
+      ownerId: d.ownerId || '',
+      playerName: sanitizeDisplayName(
+        (ownerProfile && ownerProfile.displayName) || (ownerAuth && ownerAuth.displayName) || '',
+        'প্লেয়ার'
+      ),
+      mode: d.mode === 'online' ? 'online' : 'solo',
+      roomCode: d.roomCode || '',
+      won: Boolean(d.won),
+      eliminated: Boolean(d.eliminated),
+      playerCount: Number(d.playerCount) || 2,
+      xpEarned: Number(d.xpEarned) || 0,
+      winnerName: sanitizeDisplayName(d.winnerName || '', ''),
+      createdAt: timestampToIso(d.createdAt)
+    };
+  });
+
+  recentMatches.sort((a, b) => {
+    const ta = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+    const tb = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+    return tb - ta;
+  });
+
+  return {
+    totalRegisteredUsers: players.length,
+    totalProfiles: profilesSnap.size,
+    players,
+    recentMatches: recentMatches.slice(0, 30)
+  };
+}
+
 module.exports = {
   loadPublicConfig,
   initFirebaseAdmin,
   isEnabled,
+  isAdminUser,
   verifyIdToken,
   ensureProfile,
   updateProfileName,
   recordMatchResult,
+  getAdminOverview,
   computeLevel,
   sanitizeDisplayName
 };
