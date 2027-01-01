@@ -312,6 +312,62 @@
     gap: 8px;
   }
   .menu-item:hover { background: rgba(249, 115, 22, 0.35); }
+  .menu-item.has-sub { justify-content: space-between; width: 100%; }
+  .menu-item-label { display: inline-flex; align-items: center; gap: 8px; }
+  .menu-caret { font-size: 11px; transition: transform 0.18s ease; opacity: 0.85; }
+  .menu-item.has-sub.expanded .menu-caret { transform: rotate(180deg); }
+  .menu-submenu {
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 0 2px 12px;
+    border-left: 2px solid rgba(251, 146, 60, 0.45);
+    margin: 2px 0 2px 8px;
+  }
+  .menu-submenu.open { display: flex; }
+  .menu-subitem {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #fef3c7;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .menu-subitem:hover { background: rgba(249, 115, 22, 0.3); border-color: rgba(253, 224, 71, 0.5); }
+
+  .rules-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: rgba(0,0,0,0.42);
+    padding: 5px;
+    border-radius: 12px;
+    margin: 8px 0 12px;
+  }
+  .rules-tab {
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    font-size: 12.2px;
+    font-weight: 800;
+    padding: 8px 6px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .rules-tab.active {
+    background: linear-gradient(135deg, #f97316, #ef4444);
+    color: #fff;
+  }
+  .rules-list.rules-pane { display: none; }
+  .rules-list.rules-pane.active { display: flex; }
 
   /* OPPONENT SEATS (Left, Top, Right) */
   .seat-left-area {
@@ -710,38 +766,38 @@
     text-overflow: ellipsis;
   }
 
-  /* UNO CARD DESIGN — Vivid Arena Collector's Edition */
+  /* UNO CARD DESIGN — Official Dark No Mercy Edition (matches reference image) */
   .uno-card {
     width: var(--card-w);
     height: var(--card-h);
-    border-radius: 13px;
-    background: linear-gradient(145deg, #ffffff 0%, #f8fafc 45%, #dbeafe 100%);
-    padding: 4.5px;
+    border-radius: 11px;
+    background: linear-gradient(155deg, #1b1d22 0%, #070709 65%, #030304 100%);
+    padding: 3.5px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow:
-      0 10px 22px rgba(0,0,0,0.54),
-      0 2px 0 rgba(255,255,255,0.6) inset,
-      0 -2px 0 rgba(15,23,42,0.16) inset;
+      0 10px 22px rgba(0,0,0,0.68),
+      inset 0 1px 0 rgba(255,255,255,0.16);
     position: relative;
     flex-shrink: 0;
   }
-  .uno-card.foil-10 {
-    background: linear-gradient(135deg, #fef08a 0%, #f97316 32%, #ef4444 66%, #fde047 100%);
-    box-shadow:
-      0 0 18px rgba(249,115,22,0.62),
-      0 10px 24px rgba(0,0,0,0.62),
-      inset 0 1px 2px rgba(255,255,255,0.9);
-  }
   .uno-card.foil-6 {
-    background: linear-gradient(135deg, #fde047 0%, #fb7185 50%, #f59e0b 100%);
+    border-color: rgba(253, 224, 71, 0.42);
     box-shadow:
-      0 0 14px rgba(251,113,133,0.48),
-      0 10px 22px rgba(0,0,0,0.58),
-      inset 0 1px 2px rgba(255,255,255,0.85);
+      0 0 12px rgba(253, 224, 71, 0.25),
+      0 10px 22px rgba(0,0,0,0.72),
+      inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .uno-card.foil-10 {
+    border-color: rgba(249, 115, 22, 0.6);
+    box-shadow:
+      0 0 16px rgba(249, 115, 22, 0.4),
+      0 10px 24px rgba(0,0,0,0.76),
+      inset 0 1px 0 rgba(253, 224, 71, 0.28);
   }
   .card-inner {
     width: 100%;
     height: 100%;
-    border-radius: 9px;
+    border-radius: 8px;
     position: relative;
     display: flex;
     align-items: center;
@@ -749,103 +805,94 @@
     overflow: hidden;
     font-weight: 900;
     box-shadow:
-      inset 0 2px 6px rgba(255,255,255,0.34),
-      inset 0 -5px 12px rgba(0,0,0,0.42),
-      inset 0 0 0 1.2px rgba(255,255,255,0.28);
+      inset 0 1px 3px rgba(255,255,255,0.12),
+      inset 0 -4px 10px rgba(0,0,0,0.65);
   }
-  /* Glossy top-left glass sheen */
+  /* Subtle glossy top-left sheen */
   .card-inner::before {
     content: "";
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(132deg, rgba(255,255,255,0.44) 0%, rgba(255,255,255,0.14) 28%, rgba(255,255,255,0) 48%),
-      radial-gradient(circle at 82% 88%, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0) 42%);
+    background: linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.03) 34%, rgba(255,255,255,0) 50%);
     pointer-events: none;
     z-index: 4;
   }
-  /* Subtle energetic sunburst + diagonal print texture */
+  /* Faint print texture */
   .card-inner::after {
     content: "";
     position: absolute;
-    inset: -25%;
-    background-image:
-      repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.065) 0deg 10deg, transparent 10deg 22deg),
-      repeating-linear-gradient(-45deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 2px, transparent 2px, transparent 7px);
+    inset: 0;
+    background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,0.018) 0px, rgba(255,255,255,0.018) 2px, transparent 2px, transparent 6px);
     pointer-events: none;
     z-index: 1;
   }
 
-  .card-red .card-inner { background: radial-gradient(circle at 28% 20%, #ff7a93 0%, #f43f5e 42%, #be123c 76%, #700926 100%); }
-  .card-blue .card-inner { background: radial-gradient(circle at 28% 20%, #7dd3fc 0%, #2563eb 46%, #1d4ed8 76%, #101f52 100%); }
-  .card-green .card-inner { background: radial-gradient(circle at 28% 20%, #86efac 0%, #22c55e 44%, #15803d 76%, #052e16 100%); }
-  .card-yellow .card-inner { background: radial-gradient(circle at 28% 20%, #fef9c3 0%, #facc15 48%, #d97706 84%, #78350f 100%); }
-  .card-wild .card-inner {
-    background: radial-gradient(circle at 30% 22%, #52525b 0%, #18181b 52%, #09090b 100%);
-  }
-  .card-wild.foil-6 .card-inner {
-    background: radial-gradient(circle at 50% 42%, #b91c1c 0%, #450a0a 48%, #09090b 100%);
-  }
-  .card-wild.foil-10 .card-inner {
-    background: radial-gradient(circle at 50% 35%, #ea580c 0%, #7f1d1d 42%, #18080a 88%);
-  }
+  /* Deep dark tinted card fields matching reference photo */
+  .card-blue .card-inner { background: radial-gradient(circle at 50% 48%, #0e244d 0%, #071226 56%, #03050a 100%); }
+  .card-green .card-inner { background: radial-gradient(circle at 50% 48%, #102e15 0%, #07180a 56%, #030604 100%); }
+  .card-red .card-inner { background: radial-gradient(circle at 50% 48%, #3c0e10 0%, #1b0607 56%, #080304 100%); }
+  .card-yellow .card-inner { background: radial-gradient(circle at 50% 48%, #382807 0%, #191204 56%, #070502 100%); }
+  .card-wild .card-inner { background: radial-gradient(circle at 50% 48%, #191a1f 0%, #09090b 60%, #020203 100%); }
+  .card-wild.foil-6 .card-inner { background: radial-gradient(circle at 50% 48%, #1f2026 0%, #09090c 62%, #020203 100%); }
+  .card-wild.foil-10 .card-inner { background: radial-gradient(circle at 50% 46%, #2b1210 0%, #0c0606 62%, #020203 100%); }
 
-  /* Animated prismatic holographic foil sweep for rare wild cards */
+  /* Subtle dark-card holographic foil sweep for wild cards */
   .foil-sweep {
     position: absolute;
     inset: -50%;
     background: linear-gradient(
       115deg,
-      transparent 30%,
-      rgba(255,255,255,0.22) 42%,
-      rgba(56,189,248,0.26) 47%,
-      rgba(253,224,71,0.38) 51%,
-      rgba(244,114,182,0.26) 55%,
+      transparent 34%,
+      rgba(255,255,255,0.12) 45%,
+      rgba(253,224,71,0.18) 51%,
+      rgba(255,255,255,0.1) 56%,
       transparent 66%
     );
     transform: translateX(-65%) rotate(12deg);
-    animation: foilMove 3.1s ease-in-out infinite;
+    animation: foilMove 3.4s ease-in-out infinite;
     pointer-events: none;
     z-index: 3;
   }
   @keyframes foilMove {
-    0%, 100% { transform: translateX(-68%) rotate(12deg); opacity: 0.35; }
-    50% { transform: translateX(68%) rotate(12deg); opacity: 0.98; }
+    0%, 100% { transform: translateX(-68%) rotate(12deg); opacity: 0.3; }
+    50% { transform: translateX(68%) rotate(12deg); opacity: 0.9; }
   }
 
+  /* Solid rich colored tilted ovals (WHITE oval for Wild cards — exact reference match) */
   .card-oval {
     position: absolute;
-    width: 85%;
-    height: 79%;
+    width: 84%;
+    height: 82%;
     border-radius: 50%;
-    transform: rotate(-25deg);
-    background:
-      radial-gradient(circle at 38% 30%, rgba(255,255,255,0.12) 0%, transparent 45%),
-      radial-gradient(circle at 50% 45%, #1e293b 0%, #090d16 78%, #02040a 100%);
-    border: 2.5px solid rgba(255,255,255,0.92);
+    transform: rotate(-26deg);
+    border: 2px solid rgba(0, 0, 0, 0.85);
     box-shadow:
-      inset 0 3px 12px rgba(0,0,0,0.72),
-      0 0 0 1.5px rgba(0,0,0,0.22),
-      0 4px 10px rgba(0,0,0,0.42);
+      0 0 0 1px rgba(255,255,255,0.14),
+      inset 0 2px 7px rgba(255,255,255,0.22),
+      inset 0 -5px 12px rgba(0,0,0,0.45),
+      0 4px 10px rgba(0,0,0,0.65);
     z-index: 1;
   }
-  .card-red .card-oval { box-shadow: inset 0 0 18px rgba(244,63,94,0.35), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
-  .card-blue .card-oval { box-shadow: inset 0 0 18px rgba(59,130,246,0.38), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
-  .card-green .card-oval { box-shadow: inset 0 0 18px rgba(34,197,94,0.34), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
-  .card-yellow .card-oval { box-shadow: inset 0 0 18px rgba(250,204,21,0.35), inset 0 3px 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.45); }
-
-  .card-wild .card-oval {
-    border: none;
-    padding: 3.5px;
-    background: conic-gradient(from 0deg, #ef4444 0 25%, #2563eb 25% 50%, #22c55e 50% 75%, #facc15 75% 100%);
-    box-shadow: 0 0 16px rgba(253,224,71,0.42), 0 4px 12px rgba(0,0,0,0.6);
+  .card-blue .card-oval {
+    background: radial-gradient(circle at 34% 26%, #316dd1 0%, #1a4796 56%, #0c2352 100%);
   }
-  .card-wild .card-oval::after {
-    content: "";
-    position: absolute;
-    inset: 4px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 48% 40%, #27272a 0%, #0b0b0f 70%, #040406 100%);
+  .card-green .card-oval {
+    background: radial-gradient(circle at 34% 26%, #57b047 0%, #2c7429 56%, #133b14 100%);
+  }
+  .card-red .card-oval {
+    background: radial-gradient(circle at 34% 26%, #dc3f35 0%, #9b1d1c 56%, #4f0b0b 100%);
+  }
+  .card-yellow .card-oval {
+    background: radial-gradient(circle at 34% 26%, #f4cf52 0%, #cc9a1f 58%, #825d0b 100%);
+  }
+  .card-wild .card-oval {
+    background: radial-gradient(circle at 34% 24%, #ffffff 0%, #f1f5f9 62%, #d4d8e0 100%);
+    border: 2px solid #09090b;
+    box-shadow:
+      0 0 0 1.5px rgba(255,255,255,0.22),
+      inset 0 2px 6px rgba(255,255,255,0.9),
+      inset 0 -4px 10px rgba(0,0,0,0.18),
+      0 4px 12px rgba(0,0,0,0.75);
   }
 
   .card-center {
@@ -860,25 +907,24 @@
     line-height: 1;
   }
 
+  /* Pure crisp WHITE numbers with heavy solid black outline (exact reference match) */
   .card-num {
-    font-size: 42px;
+    font-size: 44px;
     font-weight: 900;
     letter-spacing: -1.5px;
-    -webkit-text-stroke: 1.8px #ffffff;
+    color: #ffffff;
+    -webkit-text-stroke: 2.4px #050507;
+    paint-order: stroke fill;
     text-shadow:
-      0 2px 0 rgba(0,0,0,0.9),
-      0 4px 0 rgba(0,0,0,0.68),
-      0 6px 10px rgba(0,0,0,0.55);
+      2px 3px 0 #050507,
+      0 4px 8px rgba(0,0,0,0.58);
   }
   .card-num.underline {
     text-decoration: underline;
-    text-decoration-thickness: 3.5px;
+    text-decoration-thickness: 4px;
     text-underline-offset: 2px;
+    text-decoration-color: #ffffff;
   }
-  .card-red .card-num { color: #ff4d73; }
-  .card-blue .card-num { color: #38bdf8; }
-  .card-green .card-num { color: #4ade80; }
-  .card-yellow .card-num { color: #fde047; }
 
   .card-art {
     width: 56px;
@@ -886,7 +932,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    filter: drop-shadow(0 3px 5px rgba(0,0,0,0.72));
+    filter: drop-shadow(1px 2px 0 rgba(0,0,0,0.75));
   }
   .card-art svg { width: 100%; height: 100%; overflow: visible; }
 
@@ -898,57 +944,69 @@
     justify-content: center;
   }
   .card-plus-txt {
-    font-size: 27px;
+    font-size: 24px;
     font-weight: 900;
-    color: #fff;
-    -webkit-text-stroke: 1.2px #0f172a;
-    text-shadow: 0 2px 0 #000, 0 4px 7px rgba(0,0,0,0.6);
-    margin-top: -8px;
+    color: #ffffff;
+    -webkit-text-stroke: 1.8px #050507;
+    paint-order: stroke fill;
+    text-shadow: 1.5px 2.5px 0 #050507;
+    margin-top: -10px;
     line-height: 1;
   }
   .card-plus-txt.mega {
-    font-size: 32px;
-    background: linear-gradient(180deg, #fef9c3 0%, #facc15 40%, #f97316 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-stroke: 0.9px #450a0a;
-    filter: drop-shadow(0 2px 0 #000) drop-shadow(0 0 8px rgba(251,146,60,0.55));
-    margin-top: -5px;
+    font-size: 26px;
+    color: #ffffff;
+    -webkit-text-stroke: 2px #050507;
+    paint-order: stroke fill;
+    text-shadow: 1.5px 2.5px 0 #050507;
+    margin-top: -9px;
+  }
+  .card-wild .card-plus-txt.mega {
+    color: #ffffff;
+    -webkit-text-stroke: 2.2px #050507;
   }
 
   .card-sub {
-    font-size: 7.5px;
+    font-size: 7px;
     font-weight: 900;
-    letter-spacing: 0.7px;
+    letter-spacing: 0.6px;
     margin-top: 2px;
-    padding: 1.5px 6px;
+    padding: 1px 5px;
     border-radius: 999px;
-    background: linear-gradient(180deg, rgba(255,255,255,0.24), rgba(0,0,0,0.34));
-    color: #fef08a;
-    border: 1px solid rgba(255,255,255,0.34);
+    background: rgba(5, 5, 7, 0.78);
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.28);
     text-transform: uppercase;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+  }
+  .card-wild .card-sub {
+    background: #09090b;
+    color: #fef08a;
+    border-color: rgba(255,255,255,0.35);
   }
   .card-wild.foil-10 .card-sub {
-    background: linear-gradient(90deg, #dc2626, #f59e0b);
-    color: #fff;
-    border-color: #fef08a;
+    background: #991b1b;
+    color: #fef08a;
+    border-color: #fde047;
   }
 
+  /* Pure crisp WHITE corner glyphs against the dark card corners (exact reference match) */
   .card-corner {
     position: absolute;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 900;
     z-index: 5;
     line-height: 1;
-    color: #fff;
-    text-shadow: 0 1.5px 2px rgba(0,0,0,0.8);
-    letter-spacing: -0.3px;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.95);
+    letter-spacing: -0.4px;
   }
-  .card-yellow .card-corner { color: #18181b; text-shadow: 0 1px 0 rgba(255,255,255,0.75); }
-  .card-corner.tl { top: 6px; left: 6px; }
-  .card-corner.br { bottom: 6px; right: 6px; transform: rotate(180deg); }
+  .card-corner.underline {
+    text-decoration: underline;
+    text-decoration-thickness: 1.6px;
+    text-underline-offset: 1px;
+  }
+  .card-corner.tl { top: 5px; left: 5.5px; }
+  .card-corner.br { bottom: 5px; right: 5.5px; transform: rotate(180deg); }
 
   /* Enhanced Deck Card Back & Mini Card Back */
   .mini-back-inner {
@@ -974,19 +1032,19 @@
   }
 
   @media (max-width: 760px) {
-    .uno-card { padding: 3px; border-radius: 10px; }
-    .card-inner { border-radius: 7px; }
-    .card-num { font-size: 26px; -webkit-text-stroke: 1.3px #ffffff; text-shadow: 0 1.5px 0 rgba(0,0,0,0.9), 0 3px 6px rgba(0,0,0,0.55); }
+    .uno-card { padding: 2.5px; border-radius: 9px; }
+    .card-inner { border-radius: 6.5px; }
+    .card-num { font-size: 28px; -webkit-text-stroke: 1.6px #050507; text-shadow: 1.5px 2px 0 #050507; }
     .card-art { width: 34px !important; height: 34px !important; }
-    .card-num-badge .card-art { width: 34px !important; height: 24px !important; }
-    .card-plus-txt { font-size: 18px; margin-top: -5px; -webkit-text-stroke: 0.9px #0f172a; }
-    .card-plus-txt.mega { font-size: 21px; margin-top: -3px; -webkit-text-stroke: 0.7px #450a0a; }
-    .card-sub { font-size: 5.5px; padding: 1px 4px; letter-spacing: 0.3px; margin-top: 1px; }
+    .card-num-badge .card-art { width: 36px !important; height: 26px !important; }
+    .card-plus-txt { font-size: 16px; margin-top: -7px; -webkit-text-stroke: 1.2px #050507; }
+    .card-plus-txt.mega { font-size: 18px; margin-top: -7px; -webkit-text-stroke: 1.3px #050507; }
+    .card-sub { font-size: 5px; padding: 0.5px 3.5px; letter-spacing: 0.2px; margin-top: 1px; }
     .card-corner { font-size: 9px; }
     .card-corner.tl { top: 3.5px; left: 4px; }
     .card-corner.br { bottom: 3.5px; right: 4px; }
-    .fly-face-back { padding: 3px; border-radius: 10px; }
-    .fly-face-back-inner { border-radius: 7px; }
+    .fly-face-back { padding: 3px; border-radius: 9px; }
+    .fly-face-back-inner { border-radius: 6.5px; }
     .fly-face-back .deck-logo-oval { font-size: 9px !important; }
   }
 
@@ -1527,7 +1585,14 @@
       <div class="menu-popover" id="menu-popover">
         <button class="menu-item" id="lobby-btn">🏠 লবি / মোড</button>
         <button class="menu-item" id="speed-btn">⚡ বট স্পিড: নরমাল</button>
-        <button class="menu-item" id="rules-btn">📜 নিয়মাবলি</button>
+        <button class="menu-item has-sub" id="rules-btn" aria-expanded="false">
+          <span class="menu-item-label">📜 খেলার নিয়ম</span>
+          <span class="menu-caret">▾</span>
+        </button>
+        <div class="menu-submenu" id="rules-submenu">
+          <button class="menu-subitem" id="rules-classic-btn">🎴 সাধারণ UNO নিয়ম</button>
+          <button class="menu-subitem" id="rules-nomercy-btn">🔥 No Mercy নিয়ম</button>
+        </div>
         <button class="menu-item" id="mute-btn">🔊 সাউন্ড: চালু</button>
         <button class="menu-item" id="music-btn">🎵 মিউজিক: চালু</button>
         <button class="menu-item" id="restart-btn">↻ নতুন গেম</button>
@@ -1704,16 +1769,33 @@
 <!-- RULES MODAL -->
 <div class="modal-backdrop" id="rules-modal">
   <div class="modal">
-    <h2>🔥 UNO No Mercy নিয়মাবলি</h2>
-    <div class="rules-list">
-      <div class="rule-item"><strong>স্ট্যাকিং (+2, +4, +6, +10):</strong> কেউ ড্র কার্ড দিলে পরের জন সমান বা তার বেশি মানের ড্র কার্ড দিয়ে পেনাল্টি স্ট্যাক করতে পারবে!</div>
-      <div class="rule-item"><strong>২৫ কার্ডের মার্সি রুল:</strong> কারও হাতে <strong>২৫ বা তার বেশি কার্ড</strong> হলে সে সরাসরি <strong>আউট</strong> হয়ে যাবে!</div>
-      <div class="rule-item"><strong>৭-০ রুল:</strong> <strong>7</strong> খেললে একজনের সাথে হাত বদল; <strong>0</strong> খেললে সবার হাত খেলার দিকে পরের জনের কাছে চলে যাবে।</div>
-      <div class="rule-item"><strong>Skip Everyone (⏭️):</strong> বাকি সবাই স্কিপ হবে, আপনিই আবার খেলবেন!</div>
-      <div class="rule-item"><strong>Discard All (🗑️):</strong> আপনার হাতে ওই রঙের যত কার্ড আছে সব একসাথে ফেলে দিতে পারবেন!</div>
-      <div class="rule-item"><strong>Wild Reverse +4 (⇄+4):</strong> দিক উল্টে যাবে এবং পরের জন +4 খাবে (স্ট্যাকযোগ্য)।</div>
-      <div class="rule-item"><strong>Wild Color Roulette (🎡):</strong> আপনি যে রঙ বলবেন, পরের জন সেই রঙ না ওঠা পর্যন্ত কার্ড টানতেই থাকবে!</div>
+    <h2 id="rules-modal-title">📜 খেলার নিয়মাবলি</h2>
+    <div class="rules-tabs">
+      <button class="rules-tab active" data-rules-tab="classic">🎴 সাধারণ UNO</button>
+      <button class="rules-tab" data-rules-tab="nomercy">🔥 No Mercy</button>
     </div>
+
+    <div class="rules-list rules-pane active" id="rules-pane-classic">
+      <div class="rule-item"><strong>খেলার লক্ষ্য:</strong> আপনার হাতের সব কার্ড সবার আগে শেষ করতে পারলেই আপনি জিতে যাবেন!</div>
+      <div class="rule-item"><strong>শুরু কীভাবে:</strong> প্রত্যেক খেলোয়াড়কে <strong>৭টি করে কার্ড</strong> দেওয়া হয়। মাঝখানের ডিসকার্ড পাইলে ১টি কার্ড খোলা থাকে।</div>
+      <div class="rule-item"><strong>কীভাবে কার্ড খেলবেন:</strong> আপনার পালা এলে মাঝের উপরের কার্ডের সাথে <strong>রঙ</strong> অথবা <strong>নম্বর/চিহ্ন</strong> মিলিয়ে একটি কার্ড ফেলুন।</div>
+      <div class="rule-item"><strong>মিলিয়ে কার্ড না থাকলে:</strong> মাঝের ড্র ডেক থেকে কার্ড টানুন। খেলার মতো কার্ড উঠলে সাথে সাথে সেটি খেলতে পারবেন, না উঠলে পরের জনের পালা।</div>
+      <div class="rule-item"><strong>সাধারণ অ্যাকশন কার্ড:</strong><br>• <strong>Skip (⊘):</strong> পরের জনের চাল বাদ যায়।<br>• <strong>Reverse (⇄):</strong> খেলার দিক উল্টে যায়।<br>• <strong>Draw +2:</strong> পরের জনকে ২টি কার্ড নিতে হয়।<br>• <strong>Wild:</strong> নিজের পছন্দমতো নতুন রঙ বলতে পারবেন।</div>
+      <div class="rule-item"><strong>UNO বলা খুব জরুরি:</strong> হাতে ২টি কার্ড থাকা অবস্থায় দ্বিতীয়-শেষ কার্ড ফেলার <strong>আগেই `UNO` বাটনে চাপুন!</strong> না চাপলে শাস্তি হিসেবে <strong>+2 পেনাল্টি কার্ড</strong> নিতে হবে।</div>
+      <div class="rule-item"><strong>কীভাবে জিতবেন:</strong> শেষ কার্ডটি মাঝখানে ফেললেই রাউন্ড শেষ — আপনিই চ্যাম্পিয়ন! 🏆</div>
+    </div>
+
+    <div class="rules-list rules-pane" id="rules-pane-nomercy">
+      <div class="rule-item"><strong>স্ট্যাকিং (+2, +4, +6, +10):</strong> কেউ ড্র কার্ড দিলে পরের জন সমান বা তার বেশি মানের ড্র কার্ড দিয়ে পেনাল্টি স্ট্যাক করে পরের জনের ওপর চাপিয়ে দিতে পারবে!</div>
+      <div class="rule-item"><strong>২৫ কার্ডের মার্সি রুল:</strong> কারও হাতে <strong>২৫ বা তার বেশি কার্ড</strong> হলে সে সরাসরি <strong>আউট</strong> হয়ে যাবে! বাকি সবাই আউট হলে শেষ টিকে থাকা জন বিজয়ী।</div>
+      <div class="rule-item"><strong>৭-০ রুল:</strong> <strong>7</strong> খেললে যেকোনো একজনের সাথে পুরো হাত বদল; <strong>0</strong> খেললে সবার হাত খেলার দিকে পরের জনের কাছে চলে যাবে।</div>
+      <div class="rule-item"><strong>Skip Everyone (⟳):</strong> বাকি সবাই স্কিপ হবে, আপনিই আবার পরের চাল দেবেন!</div>
+      <div class="rule-item"><strong>Discard All (⌧):</strong> আপনার হাতে ওই একই রঙের যত কার্ড আছে সব একসাথে ফেলে দিতে পারবেন!</div>
+      <div class="rule-item"><strong>Wild Reverse +4 (⇄4):</strong> দিক উল্টে যাবে এবং পরের জন +4 খাবে (স্ট্যাকযোগ্য)।</div>
+      <div class="rule-item"><strong>Wild Draw +6 ও +10:</strong> যেকোনো রঙের ওপর খেলা যায় ও রঙ বদলানো যায়; পরের জনকে যথাক্রমে +6 বা +10 খেতে হবে (সমান বা বড় কার্ডে স্ট্যাকযোগ্য)।</div>
+      <div class="rule-item"><strong>Wild Color Roulette (✦):</strong> আপনি যে রঙ বলবেন, পরের জন সেই রঙের কার্ড না ওঠা পর্যন্ত টানতেই থাকবে!</div>
+    </div>
+
     <button class="primary-btn" id="close-rules-btn">বুঝেছি, খেলা শুরু!</button>
   </div>
 </div>
@@ -2579,179 +2661,145 @@
     s.emit('join_room', { code, name });
   }
 
-  // Card Art SVG Helpers — Detailed Collector's Artwork
-  function miniStackSvg(c1, c2, c3, countLabel = '', fannedFour = false) {
-    const fourth = fannedFour ? `<g transform="translate(39,12) rotate(28 14 18)">
-        <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
-        <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c1}"/>
-        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.22)" transform="rotate(-22 11 16)"/>
-      </g>` : '';
-    return `<svg viewBox="0 0 64 48" aria-hidden="true">
-      <g transform="translate(5,10) rotate(-22 14 18)">
-        <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
-        <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c1}"/>
-        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.22)" transform="rotate(-22 11 16)"/>
-      </g>
-      <g transform="translate(17,5) rotate(-5 14 18)">
-        <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
-        <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c2}"/>
-        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.25)" transform="rotate(-22 11 16)"/>
-      </g>
-      <g transform="translate(29,8) rotate(14 14 18)">
-        <rect x="0" y="0" width="22" height="32" rx="4" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
-        <rect x="2.5" y="2.5" width="17" height="27" rx="2.5" fill="${c3}"/>
-        <ellipse cx="11" cy="16" rx="6" ry="9" fill="rgba(255,255,255,0.25)" transform="rotate(-22 11 16)"/>
-      </g>
-      ${fourth}
-      ${countLabel ? `<text x="32" y="28" text-anchor="middle" fill="#fff" font-size="14" font-weight="900" stroke="#0f172a" stroke-width="3" paint-order="stroke">${countLabel}</text>` : ''}
-    </svg>`;
-  }
-
-  function sparkleSvg(cx, cy, s = 5, fill = '#fef08a') {
-    return `<path d="M${cx} ${cy - s} L${cx + s * 0.28} ${cy - s * 0.28} L${cx + s} ${cy} L${cx + s * 0.28} ${cy + s * 0.28} L${cx} ${cy + s} L${cx - s * 0.28} ${cy + s * 0.28} L${cx - s} ${cy} L${cx - s * 0.28} ${cy - s * 0.28} Z" fill="${fill}"/>`;
+  // Card Art SVG Helpers — Official Dark No Mercy Edition (exact reference match)
+  function whiteCardRect(x, y, rot, w = 20, h = 29, fill = '#ffffff', stroke = '#050507', sw = 2.6) {
+    return `<g transform="translate(${x},${y}) rotate(${rot} ${w / 2} ${h / 2})">
+      <rect x="0" y="0" width="${w}" height="${h}" rx="3.5" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
+    </g>`;
   }
 
   function cardCenterMarkup(card) {
-    const col = COLOR_HEX[card.color] || '#f43f5e';
     const v = card.value;
 
     if (v === 'skip') {
-      const gId = `skipG_${gradUid++}`;
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <defs><linearGradient id="${gId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff"/><stop offset="40%" stop-color="${col}"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs>
-          <circle cx="32" cy="32" r="24" fill="rgba(0,0,0,0.28)"/>
-          <circle cx="32" cy="32" r="21" fill="none" stroke="url(#${gId})" stroke-width="10"/>
-          <circle cx="32" cy="32" r="21" fill="none" stroke="#fff" stroke-width="2.4"/>
-          <line x1="16" y1="48" x2="48" y2="16" stroke="#0f172a" stroke-width="12" stroke-linecap="round"/>
-          <line x1="16" y1="48" x2="48" y2="16" stroke="${col}" stroke-width="8.5" stroke-linecap="round"/>
-          <line x1="16" y1="48" x2="48" y2="16" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
-          ${sparkleSvg(49, 15, 5.5, '#fef08a')}
+          <circle cx="32" cy="32" r="21" fill="none" stroke="#050507" stroke-width="14"/>
+          <line x1="17" y1="47" x2="47" y2="17" stroke="#050507" stroke-width="14" stroke-linecap="round"/>
+          <circle cx="32" cy="32" r="21" fill="none" stroke="#ffffff" stroke-width="8.5"/>
+          <line x1="17" y1="47" x2="47" y2="17" stroke="#ffffff" stroke-width="8.5" stroke-linecap="round"/>
         </svg>
-      </div><div class="card-sub">SKIP</div>`;
+      </div>`;
     }
     if (v === 'reverse') {
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <line x1="8" y1="16" x2="22" y2="16" stroke="rgba(255,255,255,0.45)" stroke-width="2" stroke-linecap="round"/>
-          <line x1="42" y1="48" x2="56" y2="48" stroke="rgba(253,224,71,0.55)" stroke-width="2" stroke-linecap="round"/>
-          <path d="M12 24 L38 24 L38 14 L56 29 L38 44 L38 34 L12 34 Z" fill="${col}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" transform="translate(-3,-10)"/>
-          <path d="M52 40 L26 40 L26 50 L8 35 L26 20 L26 30 L52 30 Z" fill="#fde047" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round" transform="translate(3,11)"/>
-          ${sparkleSvg(14, 48, 4, '#fff')}
-          ${sparkleSvg(52, 16, 4.5, '#fef08a')}
+          <g transform="rotate(-32 32 32)">
+            <path d="M10 21 H38 V12 L56 26 L38 40 V31 H10 Z" fill="#ffffff" stroke="#050507" stroke-width="4.2" stroke-linejoin="round" paint-order="stroke fill"/>
+            <path d="M54 43 H26 V52 L8 38 L26 24 V33 H54 Z" fill="#ffffff" stroke="#050507" stroke-width="4.2" stroke-linejoin="round" paint-order="stroke fill"/>
+          </g>
         </svg>
-      </div><div class="card-sub">REVERSE</div>`;
+      </div>`;
     }
     if (v === 'skip_all') {
+      // Exact match to official Skip Everyone symbol: circular looping white arrow
       return `<div class="card-art">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <polygon points="5,13 26,32 5,51" fill="${col}" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
-          <polygon points="21,11 43,32 21,53" fill="#fde047" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round"/>
-          <polygon points="38,13 59,32 38,51" fill="${col}" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M12 20 L20 32" stroke="rgba(255,255,255,0.65)" stroke-width="2" stroke-linecap="round"/>
-          <path d="M29 19 L37 32" stroke="rgba(255,255,255,0.8)" stroke-width="2" stroke-linecap="round"/>
-          ${sparkleSvg(53, 14, 5, '#fef08a')}
+          <path d="M44 16 A20 20 0 1 1 19 19" fill="none" stroke="#050507" stroke-width="12.5" stroke-linecap="round"/>
+          <polygon points="36,5 52,19 33,27" fill="#050507" stroke="#050507" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M44 16 A20 20 0 1 1 19 19" fill="none" stroke="#ffffff" stroke-width="7.2" stroke-linecap="round"/>
+          <polygon points="36,6 51,19 34,26" fill="#ffffff"/>
         </svg>
       </div><div class="card-sub">SKIP ALL</div>`;
     }
     if (v === 'discard_all') {
       return `<div class="card-art" style="height:48px;">
-        ${miniStackSvg(col, '#fde047', col, '', true)}
-        <svg viewBox="0 0 24 24" style="position:absolute;width:20px;height:20px;right:2px;top:4px;" aria-hidden="true">
-          <path d="M4 18 L18 4 M18 4 L10 4 M18 4 L18 12" stroke="#fef08a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <svg viewBox="0 0 64 56" aria-hidden="true">
+          ${whiteCardRect(12, 24, -22, 16, 22)}
+          ${whiteCardRect(20, 19, -8, 16, 22)}
+          ${whiteCardRect(29, 17, 10, 16, 22)}
+          ${whiteCardRect(37, 21, 26, 16, 22)}
+          <path d="M32 22 C32 10 42 8 50 11" fill="none" stroke="#050507" stroke-width="7.5" stroke-linecap="round"/>
+          <path d="M32 22 C32 10 42 8 50 11" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+          <polygon points="46,4 57,12 45,17" fill="#ffffff" stroke="#050507" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke fill"/>
         </svg>
       </div><div class="card-sub">DISCARD</div>`;
     }
     if (v === '+2') {
-      return `<div class="card-num-badge">
-        <div class="card-art" style="height:36px;">
-          ${miniStackSvg('#fff', col, '#fde047', '')}
-        </div>
-        <div class="card-plus-txt">+2</div>
+      // Exact match to reference photo: 2 staggered crisp white mini-cards
+      return `<div class="card-art" style="height:50px;">
+        <svg viewBox="0 0 64 58" aria-hidden="true">
+          ${whiteCardRect(14, 18, -6, 22, 32)}
+          ${whiteCardRect(28, 8, -6, 22, 32)}
+        </svg>
       </div>`;
     }
     if (v === '+4') {
-      return `<div class="card-num-badge">
-        <div class="card-art" style="height:36px;">
-          ${miniStackSvg('#ef4444', '#2563eb', '#22c55e', '', true)}
-        </div>
-        <div class="card-plus-txt">+4</div>
+      // Exact match to reference photo: 4 cascading crisp white mini-cards
+      return `<div class="card-art" style="height:52px;">
+        <svg viewBox="0 0 68 58" aria-hidden="true">
+          ${whiteCardRect(6, 24, -8, 16, 24)}
+          ${whiteCardRect(19, 17, -8, 16, 24)}
+          ${whiteCardRect(32, 11, -8, 16, 24)}
+          ${whiteCardRect(44, 5, -8, 16, 24)}
+        </svg>
       </div>`;
     }
     if (v === 'rev+4') {
+      // Wild Reverse +4 inside crisp WHITE oval: colorful reverse arrows + stacked mini-cards
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:34px;">
-          <svg viewBox="0 0 64 42" aria-hidden="true">
-            <path d="M8 14 L40 14 L40 5 L56 18 L40 31 L40 22 L8 22 Z" fill="#fde047" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M56 28 L24 28 L24 37 L8 24 L24 11 L24 20 L56 20 Z" fill="#fb7185" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
-            ${sparkleSvg(52, 8, 4.5, '#fef08a')}
-            ${sparkleSvg(12, 36, 4, '#fff')}
+        <div class="card-art" style="height:46px;">
+          <svg viewBox="0 0 68 54" aria-hidden="true">
+            ${whiteCardRect(10, 22, -10, 15, 22, '#e11d48')}
+            ${whiteCardRect(22, 18, -4, 15, 22, '#2563eb')}
+            ${whiteCardRect(33, 14, 4, 15, 22, '#22c55e')}
+            ${whiteCardRect(43, 10, 12, 15, 22, '#facc15')}
+            <path d="M8 15 H36 V8 L50 18 L36 28 V21 H8 Z" fill="#050507" stroke="#050507" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M10 15 H36 V10 L47 18 L36 26 V21 H10 Z" fill="#ffffff"/>
+            <path d="M60 39 H32 V46 L18 36 L32 26 V33 H60 Z" fill="#050507" stroke="#050507" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M58 39 H32 V44 L21 36 L32 28 V33 H58 Z" fill="#ffffff"/>
           </svg>
         </div>
         <div class="card-plus-txt mega">+4</div>
-        <div class="card-sub">REV</div>
       </div>`;
     }
     if (v === '+6') {
-      return `<div class="card-num-badge">
-        <div class="card-art" style="height:35px;">
-          ${miniStackSvg('#ef4444', '#facc15', '#3b82f6', '', true)}
-          <svg viewBox="0 0 64 36" style="position:absolute;inset:0;pointer-events:none;" aria-hidden="true">
-            ${sparkleSvg(10, 8, 5, '#fef08a')}
-            ${sparkleSvg(55, 7, 5.5, '#fb923c')}
-          </svg>
-        </div>
-        <div class="card-plus-txt mega">+6</div>
-        <div class="card-sub">WILD</div>
+      // Exact match to reference photo's bottom-right Wild +6: 6 colorful mini-cards inside white oval
+      return `<div class="card-art" style="height:54px;">
+        <svg viewBox="0 0 64 60" aria-hidden="true">
+          ${whiteCardRect(11, 27, -6, 17, 25, '#1d4ed8')}
+          ${whiteCardRect(24, 29, 0, 17, 25, '#16a34a')}
+          ${whiteCardRect(37, 25, 6, 17, 25, '#eab308')}
+          ${whiteCardRect(14, 8, -4, 17, 25, '#eab308')}
+          ${whiteCardRect(27, 4, 2, 17, 25, '#dc2626')}
+          ${whiteCardRect(39, 9, 8, 17, 25, '#1d4ed8')}
+        </svg>
       </div>`;
     }
     if (v === '+10') {
-      const gId = `crownGrad_${gradUid++}`;
-      const rId = `crownGlow_${gradUid++}`;
+      // Wild +10 inside white oval: dense cascade of 10 colorful mini-cards + crisp +10
       return `<div class="card-num-badge">
-        <div class="card-art" style="height:35px;">
-          <svg viewBox="0 0 68 42" aria-hidden="true">
-            <defs>
-              <linearGradient id="${gId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#fef9c3"/>
-                <stop offset="48%" stop-color="#facc15"/>
-                <stop offset="100%" stop-color="#dc2626"/>
-              </linearGradient>
-              <radialGradient id="${rId}" cx="50%" cy="55%" r="50%">
-                <stop offset="0%" stop-color="rgba(253,224,71,0.75)"/>
-                <stop offset="100%" stop-color="rgba(253,224,71,0)"/>
-              </radialGradient>
-            </defs>
-            <ellipse cx="34" cy="24" rx="30" ry="18" fill="url(#${rId})"/>
-            <path d="M8 35 L13 10 L25 22 L34 4 L43 22 L55 10 L60 35 Z" fill="url(#${gId})" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/>
-            <circle cx="13" cy="9" r="3" fill="#38bdf8" stroke="#fff" stroke-width="1"/>
-            <circle cx="34" cy="4" r="3.4" fill="#f43f5e" stroke="#fef9c3" stroke-width="1"/>
-            <circle cx="55" cy="9" r="3" fill="#4ade80" stroke="#fff" stroke-width="1"/>
-            <rect x="10" y="31" width="48" height="5" rx="2.5" fill="#7f1d1d" stroke="#fde047" stroke-width="1.2"/>
-            ${sparkleSvg(6, 20, 4, '#fff')}
-            ${sparkleSvg(62, 20, 4, '#fef08a')}
+        <div class="card-art" style="height:48px;">
+          <svg viewBox="0 0 68 56" aria-hidden="true">
+            ${whiteCardRect(5, 29, -14, 14, 20, '#dc2626', '#050507', 2.2)}
+            ${whiteCardRect(16, 27, -6, 14, 20, '#1d4ed8', '#050507', 2.2)}
+            ${whiteCardRect(27, 26, 0, 14, 20, '#16a34a', '#050507', 2.2)}
+            ${whiteCardRect(38, 27, 6, 14, 20, '#eab308', '#050507', 2.2)}
+            ${whiteCardRect(49, 29, 14, 14, 20, '#dc2626', '#050507', 2.2)}
+            ${whiteCardRect(10, 14, -10, 14, 20, '#eab308', '#050507', 2.2)}
+            ${whiteCardRect(22, 11, -3, 14, 20, '#16a34a', '#050507', 2.2)}
+            ${whiteCardRect(34, 11, 3, 14, 20, '#1d4ed8', '#050507', 2.2)}
+            ${whiteCardRect(45, 14, 10, 14, 20, '#dc2626', '#050507', 2.2)}
+            ${whiteCardRect(27, 2, 0, 14, 20, '#eab308', '#050507', 2.2)}
           </svg>
         </div>
         <div class="card-plus-txt mega">+10</div>
-        <div class="card-sub">MERCY</div>
       </div>`;
     }
     if (v === 'roulette') {
+      // Wild Color Roulette inside white oval: crisp 4-color roulette wheel with heavy black stroke
       return `<div class="card-art" style="width:54px;height:54px;">
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="35" r="24" fill="#0f172a" stroke="#fde047" stroke-width="2.5"/>
-          <path d="M32 35 L32 14 A21 21 0 0 1 53 35 Z" fill="#ef4444"/>
-          <path d="M32 35 L53 35 A21 21 0 0 1 32 56 Z" fill="#2563eb"/>
-          <path d="M32 35 L32 56 A21 21 0 0 1 11 35 Z" fill="#22c55e"/>
-          <path d="M32 35 L11 35 A21 21 0 0 1 32 14 Z" fill="#facc15"/>
-          <line x1="32" y1="14" x2="32" y2="56" stroke="#fff" stroke-width="1.6"/>
-          <line x1="11" y1="35" x2="53" y2="35" stroke="#fff" stroke-width="1.6"/>
-          <circle cx="32" cy="14" r="2.2" fill="#fff"/><circle cx="53" cy="35" r="2.2" fill="#fff"/>
-          <circle cx="32" cy="56" r="2.2" fill="#fff"/><circle cx="11" cy="35" r="2.2" fill="#fff"/>
-          <circle cx="32" cy="35" r="6.5" fill="#fff" stroke="#0f172a" stroke-width="2.2"/>
-          <circle cx="32" cy="35" r="2.5" fill="#ef4444"/>
-          <polygon points="32,16 25,2 39,2" fill="#fef08a" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
-          ${sparkleSvg(52, 13, 4.2, '#fef08a')}
+          <circle cx="32" cy="35" r="23" fill="#050507"/>
+          <path d="M32 35 L32 15 A20 20 0 0 1 52 35 Z" fill="#dc2626"/>
+          <path d="M32 35 L52 35 A20 20 0 0 1 32 55 Z" fill="#1d4ed8"/>
+          <path d="M32 35 L32 55 A20 20 0 0 1 12 35 Z" fill="#16a34a"/>
+          <path d="M32 35 L12 35 A20 20 0 0 1 32 15 Z" fill="#eab308"/>
+          <line x1="32" y1="15" x2="32" y2="55" stroke="#050507" stroke-width="2.5"/>
+          <line x1="12" y1="35" x2="52" y2="35" stroke="#050507" stroke-width="2.5"/>
+          <circle cx="32" cy="35" r="7" fill="#ffffff" stroke="#050507" stroke-width="3"/>
+          <polygon points="32,18 24,3 40,3" fill="#050507" stroke="#050507" stroke-width="1.5" stroke-linejoin="round"/>
+          <polygon points="32,14 27,5 37,5" fill="#ffffff"/>
         </svg>
       </div><div class="card-sub">ROULETTE</div>`;
     }
@@ -2767,14 +2815,15 @@
 
   function cardCornerText(card) {
     const map = {
-      'skip': '⊘', 'reverse': '⇄', 'skip_all': '⏭', 'discard_all': '⌧',
-      '+2': '+2', '+4': '+4', 'rev+4': '+4', '+6': '+6', '+10': '+10', 'roulette': '✦'
+      'skip': '⊘', 'reverse': '⇄', 'skip_all': '⟳', 'discard_all': '⌧',
+      '+2': '+2', '+4': '+4', 'rev+4': '⇄4', '+6': '+6', '+10': '+10', 'roulette': '✦'
     };
     return map[card.value] || String(card.value).replace(/[^0-9?]/g, '');
   }
 
   function renderCardEl(card, extraClass = '') {
     const corner = cardCornerText(card);
+    const cornerUl = (card.value === '6' || card.value === '9') ? 'underline' : '';
     const foilClass = card.value === '+6' ? 'foil-6' : (card.value === '+10' ? 'foil-10' : '');
     const safeColor = COLORS.includes(card.color) ? card.color : 'wild';
     const isRareWild = safeColor === 'wild';
@@ -2784,9 +2833,9 @@
       <div class="card-inner">
         ${isRareWild ? '<div class="foil-sweep"></div>' : ''}
         <div class="card-oval"></div>
-        <span class="card-corner tl">${corner}</span>
+        <span class="card-corner tl ${cornerUl}">${corner}</span>
         <div class="card-center">${cardCenterMarkup(card)}</div>
-        <span class="card-corner br">${corner}</span>
+        <span class="card-corner br ${cornerUl}">${corner}</span>
       </div>
     `;
     return div;
@@ -3722,7 +3771,44 @@
       toast(botSpeedFast ? 'বটের স্পিড: ফাস্ট' : 'বটের স্পিড: নরমাল');
     }
   });
-  document.getElementById('rules-btn').addEventListener('click', () => { els.menuPopover.classList.remove('open'); els.rulesModal.classList.add('open'); });
+  const rulesBtn = document.getElementById('rules-btn');
+  const rulesSubmenu = document.getElementById('rules-submenu');
+  const rulesTitle = document.getElementById('rules-modal-title');
+  function collapseRulesSubmenu() {
+    if (rulesSubmenu) rulesSubmenu.classList.remove('open');
+    if (rulesBtn) {
+      rulesBtn.classList.remove('expanded');
+      rulesBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function setRulesTab(tabName) {
+    const target = tabName === 'nomercy' ? 'nomercy' : 'classic';
+    document.querySelectorAll('.rules-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.rulesTab === target);
+    });
+    document.getElementById('rules-pane-classic').classList.toggle('active', target === 'classic');
+    document.getElementById('rules-pane-nomercy').classList.toggle('active', target === 'nomercy');
+    if (rulesTitle) {
+      rulesTitle.textContent = target === 'nomercy' ? '🔥 UNO No Mercy নিয়মাবলি' : '🎴 সাধারণ UNO খেলার নিয়ম';
+    }
+  }
+  function openRulesModal(tabName) {
+    setRulesTab(tabName);
+    els.menuPopover.classList.remove('open');
+    collapseRulesSubmenu();
+    els.rulesModal.classList.add('open');
+  }
+  rulesBtn.addEventListener('click', () => {
+    const open = rulesSubmenu.classList.toggle('open');
+    rulesBtn.classList.toggle('expanded', open);
+    rulesBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.getElementById('rules-classic-btn').addEventListener('click', () => openRulesModal('classic'));
+  document.getElementById('rules-nomercy-btn').addEventListener('click', () => openRulesModal('nomercy'));
+  document.querySelectorAll('.rules-tab').forEach(tab => {
+    tab.addEventListener('click', () => setRulesTab(tab.dataset.rulesTab));
+  });
+  document.addEventListener('click', collapseRulesSubmenu);
   document.getElementById('close-rules-btn').addEventListener('click', () => els.rulesModal.classList.remove('open'));
   els.rulesModal.addEventListener('click', (e) => { if (e.target === els.rulesModal) els.rulesModal.classList.remove('open'); });
   function updateMusicButtonUI() {
