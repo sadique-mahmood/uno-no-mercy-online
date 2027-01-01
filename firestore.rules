@@ -3,7 +3,7 @@ rules_version = '2';
 // Assumed Data Model:
 //   Collection /profiles/{uid} (ID: Firebase Auth UID) ->
 //     ownerId: string (required, immutable, == uid, size <= 128)
-//     displayName: string (required, 1 <= size <= 14, non-whitespace, no control chars)
+//     displayName: string (required, 1 <= size <= 30, non-whitespace, no control chars)
 //     photoURL: string (optional, immutable by client, size <= 500, empty or https://)
 //     gamesPlayed: int (required, server-owned, >= 0)
 //     wins: int (required, server-owned, >= 0)
@@ -65,7 +65,7 @@ service cloud.firestore {
     function isValidDisplayName(name) {
       return name is string
         && name.size() >= 1
-        && name.size() <= 14
+        && name.size() <= 30
         && name.matches('^[^\\x00-\\x1f\\x7f]*\\S[^\\x00-\\x1f\\x7f]*$');
     }
 

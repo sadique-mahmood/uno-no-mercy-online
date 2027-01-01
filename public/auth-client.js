@@ -139,7 +139,7 @@ async function syncProfileWithServer() {
     const res = await authedFetch('/api/profile/sync', {
       method: 'POST',
       body: JSON.stringify({
-        displayName: (currentUser.displayName || '').slice(0, 14)
+        displayName: (currentUser.displayName || '').slice(0, 30)
       })
     });
     if (res && res.ok) {
@@ -310,8 +310,8 @@ async function signOut() {
 }
 
 async function updateName(rawName) {
-  const cleaned = String(rawName || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 14);
-  if (!cleaned || !currentUser) return { ok: false, error: 'সঠিক নাম লিখুন (সর্বোচ্চ ১৪ অক্ষর)।' };
+  const cleaned = String(rawName || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 30);
+  if (!cleaned || !currentUser) return { ok: false, error: 'সঠিক নাম লিখুন (সর্বোচ্চ ৩০ অক্ষর)।' };
   try {
     // Server endpoint updates both /profiles and /leaderboard atomically
     const res = await authedFetch('/api/profile/name', {

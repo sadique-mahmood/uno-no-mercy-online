@@ -1580,23 +1580,29 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     background: rgba(15,23,42,0.72);
     border: 1px solid rgba(148,163,184,0.24);
     border-radius: 14px;
-    padding: 8px 10px;
+    padding: 10px 12px;
     margin-bottom: 12px;
     text-align: left;
+  }
+  .lobby-account-bar.signed-in {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
   }
   .acct-left {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     min-width: 0;
+    flex: 1;
   }
   .acct-avatar {
-    width: 34px;
-    height: 34px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     object-fit: cover;
     border: 1.5px solid rgba(250,204,21,0.55);
@@ -1605,30 +1611,49 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
+    font-size: 17px;
   }
   .acct-meta {
     min-width: 0;
+    flex: 1;
+    overflow: hidden;
   }
   .acct-name {
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 800;
     color: #f8fafc;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    line-height: 1.25;
   }
   .acct-sub {
-    font-size: 10.5px;
-    color: #94a3b8;
+    font-size: 11px;
+    color: #cbd5e1;
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+    margin-top: 2px;
   }
   .acct-actions {
     display: flex;
-    gap: 5px;
+    gap: 6px;
     flex-shrink: 0;
-    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+  .lobby-account-bar.signed-in .acct-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+  .lobby-account-bar.signed-in .acct-actions .icon-btn {
+    flex: 1;
+    justify-content: center;
+    text-align: center;
+    padding: 6px 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
   }
   .google-btn {
     border: 1px solid rgba(255,255,255,0.22);
@@ -2055,7 +2080,7 @@
     <div class="lobby-pane active" id="pane-room">
       <div class="room-box">
         <span class="field-label">আপনার নাম</span>
-        <input class="seat-input" id="room-player-name" value="প্লেয়ার" maxlength="14" style="width:100%;" placeholder="আপনার নাম লিখুন">
+        <input class="seat-input" id="room-player-name" value="প্লেয়ার" maxlength="30" style="width:100%;" placeholder="আপনার নাম লিখুন">
         <div class="room-row">
           <button class="primary-btn" id="host-room-btn">📡 রুম হোস্ট করুন</button>
         </div>
@@ -2102,7 +2127,7 @@
     <div class="lobby-pane" id="pane-solo">
       <div class="room-box" style="text-align:center;">
         <span class="field-label">আপনার নাম</span>
-        <input class="seat-input" id="solo-player-name" value="আপনি" maxlength="14" style="width:100%; margin-bottom:10px; text-align:center;">
+        <input class="seat-input" id="solo-player-name" value="আপনি" maxlength="30" style="width:100%; margin-bottom:10px; text-align:center;">
         <p style="margin-bottom:0; font-size:12.5px;">৩ জন স্মার্ট এআই বট (রাফি, তানহা ও সাকিব)-এর সাথে সাথেই খেলা শুরু করুন।</p>
       </div>
       <button class="primary-btn" id="start-solo-btn">⚡ সোলো খেলা শুরু করুন</button>
@@ -2190,7 +2215,7 @@
       <div class="profile-avatar-lg" id="prof-avatar">🎮</div>
       <div style="flex:1; min-width:0;">
         <div style="display:flex; gap:6px; align-items:center;">
-          <input class="seat-input" id="prof-name-input" maxlength="14" style="flex:1; min-width:0;" placeholder="আপনার গেম নাম">
+          <input class="seat-input" id="prof-name-input" maxlength="30" style="flex:1; min-width:0;" placeholder="আপনার গেম নাম">
           <button class="icon-btn" id="prof-save-name-btn" style="white-space:nowrap;">💾 সেভ</button>
         </div>
         <div class="xp-bar-wrap"><div class="xp-bar-fill" id="prof-xp-fill"></div></div>
@@ -4110,7 +4135,7 @@
 
       const inp = document.createElement('input');
       inp.className = 'seat-input';
-      inp.maxLength = 14;
+      inp.maxLength = 30;
       inp.value = sc.name;
       inp.addEventListener('input', (e) => { seatConfigs[i].name = e.target.value; });
 
@@ -4467,7 +4492,7 @@
   function updateProfileModalFields(user, profile) {
     if (!user) return;
     const p = profile || {};
-    const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 14);
+    const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 30);
     const photo = p.photoURL || user.photoURL || '';
     setAvatarEl(profAvatar, photo, '👤');
     if (document.activeElement !== profNameInput) {
@@ -4757,6 +4782,9 @@
     const { user, profile, isAdmin, authError, embedded, standaloneHref, unavailable } = st;
     renderAuthError(authError, embedded, standaloneHref);
 
+    const lobbyAcctBar = document.getElementById('lobby-account-bar');
+    if (lobbyAcctBar) lobbyAcctBar.classList.toggle('signed-in', Boolean(user));
+
     if (adminMenuBtn) adminMenuBtn.style.display = (user && isAdmin) ? 'flex' : 'none';
     if ((!user || !isAdmin) && adminModal && adminModal.classList.contains('open')) {
       closeAdminModal();
@@ -4764,7 +4792,7 @@
 
     if (user) {
       const p = profile || {};
-      const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 14);
+      const name = p.displayName || (user.displayName || 'প্লেয়ার').slice(0, 30);
       const lvl = Math.max(1, Number(p.level) || 1);
       const wins = Number(p.wins) || 0;
       const photo = p.photoURL || user.photoURL || '';
@@ -4857,7 +4885,7 @@
     }
     const u = await window.UnoAuth.signIn();
     if (u) {
-      toast(`✅ স্বাগতম, ${(u.displayName || 'প্লেয়ার').slice(0, 14)}!`);
+      toast(`✅ স্বাগতম, ${(u.displayName || 'প্লেয়ার').slice(0, 30)}!`);
       if (leaderboardModal.classList.contains('open')) {
         openLeaderboardModal();
       }

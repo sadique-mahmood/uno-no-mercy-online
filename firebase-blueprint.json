@@ -12,8 +12,8 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Player display name shown in rooms and leaderboard (1-14 chars, non-whitespace).",
-          "maxLength": 14
+          "description": "Player display name shown in rooms and leaderboard (1-30 chars, non-whitespace).",
+          "maxLength": 30
         },
         "photoURL": {
           "type": "string",
@@ -84,8 +84,8 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Public display name (1-14 chars).",
-          "maxLength": 14
+          "description": "Public display name (1-30 chars).",
+          "maxLength": 30
         },
         "photoURL": {
           "type": "string",
@@ -167,8 +167,8 @@
         },
         "winnerName": {
           "type": "string",
-          "description": "Name of the match winner (1-14 chars).",
-          "maxLength": 14
+          "description": "Name of the match winner (1-30 chars).",
+          "maxLength": 30
         },
         "createdAt": {
           "type": "string",

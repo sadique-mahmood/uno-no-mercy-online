@@ -83,7 +83,7 @@ function computeLevel(xp) {
 
 function sanitizeDisplayName(raw, fallback = 'প্লেয়ার') {
   if (typeof raw !== 'string') return fallback;
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 14);
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 30);
   return cleaned || fallback;
 }
 
